@@ -505,7 +505,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
         if (character) {
           // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答 + 现场生图（用户消息仍照常进回复队列，醒后合并回复）
           const turn = startPrivateChat(characterId, request, res);
-          return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
+          return handleDreamTalkReply(turn, characterId, conversationId, userRawId, userMsgId, character, message);
         }
       }
 
@@ -576,7 +576,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       if (character) {
         // 梦境系统：睡中被叫 → 当场造梦 + 梦话应答（同上，回复队列不受影响）
         const turn = startPrivateChat(characterId, request, res);
-        return handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, message);
+        return handleDreamTalkReply(turn, characterId, conversationId, userRawId, userMsgId, character, message);
       }
 
       return res.json({
@@ -1175,11 +1175,7 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       const scene = source.scene || '';
       const history = db.prepare('SELECT role, content, prompt FROM raw_messages WHERE conversation_id=? AND id<=? ORDER BY id DESC LIMIT 5').all(conversationId, userRawMsgId).reverse();
       history.push({ role: 'assistant', content: stripTags(assistant?.content || streamState.fullContent) });
-      const snapshot = { ...buildImagePromptMessages(conversationId, character, source, history), character: structuredClone(character), imageConfig: {
-        ...captureImageGenerationConfig('chat'), imageProvider: config.comfyui.imageProvider,
-        width: config.comfyui.width, height: config.comfyui.height,
-        artist: config.comfyui.imageProvider === 'novelai' ? config.comfyui.novelaiArtist : config.comfyui.artist,
-      } };
+      const snapshot = { ...buildImagePromptMessages(conversationId, character, source, history), character: structuredClone(character), imageConfig: privateImageConfig() };
       snapshot.crossCharacters = snapshot.crossRefCharIdsForImage.map(id => db.prepare('SELECT id,name,display_name,base_prompt,loras,artist_override FROM characters WHERE id=?').get(id)).filter(Boolean);
       return queuePrivateImage(db, { conversationId, userRawId: userRawMsgId, scene, snapshot, ...binding, notify: notifyImage,
         execute: (binding, frozen) => executePrivateImage(conversationId, binding, frozen, notifyImage),
@@ -1629,6 +1625,14 @@ function getDefaultPrompt() {
   return `你是一个创意图像生成助手。用户会和你聊天，描述他们想生成的图像。
 你可以帮助优化图像描述，使其更适合 AI 图像生成。
 请用中文回复，语气友好而专业。`;
+}
+
+function privateImageConfig() {
+  return {
+    ...captureImageGenerationConfig('chat'), imageProvider: config.comfyui.imageProvider,
+    width: config.comfyui.width, height: config.comfyui.height,
+    artist: config.comfyui.imageProvider === 'novelai' ? config.comfyui.novelaiArtist : config.comfyui.artist,
+  };
 }
 
 function privateImageNotifier(characterId) {
@@ -2092,18 +2096,17 @@ export function clearImageJudgeCounter(charId) {
  * 睡眠模式替代响应：角色没有醒，被消息声搅了一下 —— 用户触发即当场造梦：
  * 1. 按需生成一场梦（幂等，已有本会话梦则复用；失败不阻塞）；
  * 2. 当场 LLM 现编一句新鲜梦话应答（上下文=刚生成的梦 + user 消息「声音渗进梦里」）；
- * 3. 梦话文字先推送（token），随后现场 ComfyUI 生成梦境配图，
- *    走完整 generate_start/progress/done 推送流（前端渲染生图气泡的遮罩与进度）。
+ * 3. 梦话文字推送（token）后本次回应结束，梦境配图交给私聊配图队列在后台生成，
+ *    进度经统一推送流的 private_chat_image 送达，等图期间可以继续发消息。
  * SSE 事件契约与原睡眠路径一致；用户消息已照常写入 reply_queue，醒后仍会合并回复。
  */
-async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId, character, userMessage) {
+async function handleDreamTalkReply(turn, characterId, conversationId, userRawId, userMsgId, character, userMessage) {
   const db = getDb();
   const narration = config.features.privateChatNarration;
 
   const { send } = turn;
 
   let msgRowId = null;
-  let genTaskId = null;
   let dream = null;
 
   try {
@@ -2148,77 +2151,33 @@ async function handleDreamTalkReply(turn, characterId, conversationId, userMsgId
     send('bubble_break', {});
     broadcast('private_chat_finished', { characterId, rawId: saved.rawId });
 
-    // 4. 现场生成梦境配图：完整 generate_start/progress/done 推送流（用户正在等图，走高优先级队列）
     const finalPrompt = decorateDreamImagePrompt(imagePrompt);
     if (finalPrompt) {
-      genTaskId = db.prepare(
-        'INSERT INTO image_tasks (conversation_id, prompt_original, prompt_refined, status) VALUES (?, ?, ?, ?)'
-      ).run(conversationId, '', '', 'running').lastInsertRowid;
-
-      send('generate_start', { taskId: genTaskId });
-
-      const loras = _parseLoras(character);
-      const loraOpts = {};
-      if (character.custom_workflow) loraOpts.customWorkflow = character.custom_workflow;
-      if (loras.length > 0) loraOpts.loras = loras;
-      const charArtist = charArtistOverride(character);
-      if (charArtist !== null) loraOpts.artist = charArtist;
-
-      const result = await generateImage(finalPrompt, {
-        scene: 'chat',
+      const notify = privateImageNotifier(characterId);
+      const snapshot = {
+        character: structuredClone(character),
+        crossRefCharIdsForImage: [],
+        crossCharacters: [],
+        includeCharacter: true,
         ragQuery: `${config.user.nickname || '用户'}: ${userMessage}\n${character.display_name || '角色'}: ${talk}`,
-        ragTimeoutMs: RAG_TIMEOUT_FAST_MS,
-        onProgress: (p) => {
-          if (p.stage === 'retrying') {
-            send('generate_retrying', { taskId: genTaskId, attempt: p.attempt, maxRetries: p.maxRetries });
-          }
-          if (p.progress != null) {
-            send('generate_progress', { taskId: genTaskId, progress: p.progress, totalSteps: p.totalSteps });
+        imageConfig: privateImageConfig(),
+      };
+      queuePrivateImage(db, {
+        conversationId, userRawId, scene: '', snapshot, rawId: saved.rawId, messageId: msgRowId, notify,
+        execute: async (binding, frozen) => {
+          await executePrivateImage(conversationId, { ...binding, prompt: finalPrompt }, frozen, notify);
+          const done = db.prepare(`SELECT output_paths FROM image_tasks WHERE id = ? AND status = 'done'`).get(binding.taskId);
+          const url = done && JSON.parse(done.output_paths || '[]')[0];
+          if (url && dream?.id) {
+            db.prepare('UPDATE character_dreams SET image_path = ? WHERE id = ? AND image_path IS NULL').run(url, dream.id);
           }
         },
-      ...loraOpts,
       });
-
-      if (!result.success || !result.images?.length) {
-        throw new Error(result.error || 'dream image generation failed');
-      }
-
-      // 5. 落盘并挂到梦话气泡；同步回填为梦境档案配图（醒后主动分享出口复用）
-      const urls = [];
-      for (const img of result.images) {
-        const filename = `${Date.now()}_${img.filename || 'dream.png'}`;
-        const url = saveBase64Image('chat', filename, img.base64);
-        if (url) urls.push(url);
-      }
-      if (urls.length > 0) {
-        db.prepare('UPDATE messages SET images = ? WHERE id = ?')
-          .run(JSON.stringify(urls), msgRowId);
-        if (dream?.id) {
-          try {
-            db.prepare('UPDATE character_dreams SET image_path = ? WHERE id = ? AND image_path IS NULL')
-              .run(urls[0], dream.id);
-          } catch { /* 非关键路径 */ }
-        }
-      }
-
-      db.prepare(`UPDATE image_tasks SET status = 'done', prompt_original = ?, prompt_refined = ?, output_paths = ?, finished_at = datetime('now') WHERE id = ?`)
-        .run(finalPrompt, result.promptRefined || finalPrompt, JSON.stringify(urls), genTaskId);
-
-      invalidateGalleryCache();
-
-      send('generate_done', { taskId: genTaskId, images: urls.map(url => ({ url })), source: result.source });
     }
 
     console.log(`[dream] ${character.display_name} 睡中被叫，现编了一句梦话: "${talk}"${finalPrompt ? ' + 现场梦境图' : ''}`);
   } catch (err) {
     console.error('[chat] dream talk reply error:', err.message);
-    if (genTaskId) {
-      try {
-        db.prepare(`UPDATE image_tasks SET status = 'failed', error_message = ?, finished_at = datetime('now') WHERE id = ?`)
-          .run(err.message, genTaskId);
-      } catch {}
-      send('generate_error', { taskId: genTaskId, error: err.message });
-    }
     if (!msgRowId) {
       // 梦话文本都没发出去 → 兜底退回最简 Zzz 气泡，保证前端流正常收尾
       try {
