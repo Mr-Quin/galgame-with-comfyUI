@@ -40,6 +40,15 @@ function queryCandidates(db, { characterId = null, automatic = true, dueOnly = f
         WHERE r.conversation_id = 'char_' || c.id AND r.role IN ('user', 'assistant')
         ORDER BY r.id DESC LIMIT 1
       ), '') <= datetime('now', '-2 minutes')` : ''}
+      ${automatic ? `AND NOT EXISTS (
+        -- 上一条主动消息对方还没点开：隔 3 小时才补一句，最多补一句
+        SELECT 1 FROM raw_messages r
+        WHERE r.id = (SELECT MAX(id) FROM raw_messages
+          WHERE conversation_id = 'char_' || c.id AND role = 'assistant')
+          AND COALESCE(c.proactive_streak, 0) >= 1
+          AND r.id > COALESCE(c.proactive_last_read_raw_id, 0)
+          AND (COALESCE(c.proactive_streak, 0) >= 2 OR datetime(r.created_at) > datetime('now', '-3 hours'))
+      )` : ''}
     ORDER BY c.next_proactive_at, c.id
   `).all(...(characterId == null ? [] : [characterId]));
 }

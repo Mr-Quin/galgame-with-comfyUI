@@ -53,11 +53,14 @@ export function recordProactiveMotive(db, characterId, motiveId) {
   db.prepare('UPDATE characters SET last_proactive_motives = ? WHERE id = ?').run(JSON.stringify(ids), characterId);
 }
 
-function bridgeFor(lastUser, lastAssistant, streak, now) {
+function bridgeFor(lastUser, lastAssistant, streak, lastReadRawId, now) {
   if (lastAssistant && (!lastUser || lastAssistant.id > lastUser.id)) {
+    if (lastAssistant.id > (lastReadRawId ?? 0)) {
+      return '上一条是你自己发的，对方还没点开看，大概在忙。随口说点自己的近况，不提没回或没看，不催问，也别表现出在等回复。';
+    }
     return streak >= 2
-      ? '前几次都是你先发，对方一直没回复。留一句轻巧的话，给对方空间，不催问。'
-      : '上一条是你自己发的，对方还没回复。换个轻巧的角度或新话题，不替对方编回应。';
+      ? '前几次都是你先发，对方看过却一直没回复。留一句轻巧的话，给对方空间，不催问。'
+      : '上一条是你自己发的，对方看过了还没回复。换个轻巧的角度或新话题，不替对方编回应。';
   }
   if (!lastUser) return '这是第一次私聊，按你们已有的关系自然开口。';
   const hours = (now - Date.parse(lastUser.created_at.replace(' ', 'T') + 'Z')) / 3_600_000;
@@ -129,7 +132,7 @@ export function chooseProactiveMotive(db, character, { affinity, isOath, now = n
   return {
     motive: { id: motive.id, name: motive.name, desc: motive.desc, allowImage: !!motive.allowImage },
     sharedDream, weather,
-    bridgeHint: bridgeFor(lastUser, lastAssistant, character.proactive_streak, now),
+    bridgeHint: bridgeFor(lastUser, lastAssistant, character.proactive_streak, character.proactive_last_read_raw_id, now),
     lastUserAt: lastUser?.created_at || null, lastAssistantAt: lastAssistant?.created_at || null,
   };
 }
