@@ -8,7 +8,7 @@
  */
 
 import { captureLlmRoute } from '../../llm/llm-client.js';
-import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../../db/index.js';
+import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../../db/index.js';
 import { chatWithPreset } from '../presets/narrative.js';
 import { generateImageRaw as defaultGenerateImageRaw } from '../imageSkill.js';
 import { recordCompletedImageTask } from '../imageTaskRecorder.js';
@@ -24,6 +24,7 @@ import {
   broadcastEventUpdate,
   broadcastEventConclusion,
 } from '../eventNotificationBus.js';
+import { getImagePromptRule } from '../imageModels.js';
 
 export const TOWN_NPC_EVENT_TYPE_KEY = 'town.custom';
 export const TOWN_NPC_AMBIENT_EVENT_TYPE_KEY = 'town.ambient';
@@ -182,7 +183,7 @@ export async function generateTownNpcEvent(npc, options = {}) {
   const jailbreakPrompt = worldSetting
     ? getSystemRulesWithWorld({ roleplay: false })
     : getSystemRules({ roleplay: false });
-  const imageRules = getGlobalRule('image_prompt');
+  const imageRules = getImagePromptRule('schedule');
   const imageRulesText = imageRules?.rule_content || '';
   const worldIntegrationBlock = worldSetting ? getWorldIntegrationRule('event') : '';
 
@@ -468,7 +469,7 @@ export async function generateTownNpcNextBranch(npc, event, choice, deps = {}) {
     const jailbreakPrompt = worldSetting
       ? getSystemRulesWithWorld({ roleplay: false })
       : getSystemRules({ roleplay: false });
-    const imageRules = getGlobalRule('image_prompt');
+    const imageRules = getImagePromptRule('schedule');
     const imageRulesText = imageRules?.rule_content || '';
     const worldIntegrationBlock = worldSetting ? getWorldIntegrationRule('event') : '';
     const { playerName, playerAppearance } = townPlayerInfo(db);

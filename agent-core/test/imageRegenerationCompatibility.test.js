@@ -14,6 +14,7 @@ globalThis.fetch = async () => { throw new Error('test forbids network'); };
 const { guiToApi, apiToGui } = await import('../src/services/comfyClient.js');
 const imageSkill = await import('../src/services/imageSkill.js');
 const { config } = await import('../src/config.js');
+const { compileLayoutPrompt, fitImageSize, workflowProfile } = await import('../src/services/imageModels.js');
 
 const globals = [{ path: 'style.safetensors', weight: 0.4, triggerWord: 'style_tag' }];
 const characters = [{ path: 'a.safetensors', weight: 0.8, triggerWord: 'char_a' }, { path: 'b.safetensors', weight: 0.9, triggerWord: 'char_b' }];
@@ -24,8 +25,8 @@ function build(globalsOverride = globals, chars = characters) {
   const end = source.indexOf('\n/**', start);
   const buildWorkflow = runInNewContext(source.slice(start, end) + '\nbuildWorkflow', {
     fs, path, console, Math, Set, structuredClone, WORKFLOW_DIR: path.dirname(templatePath),
-    resolveWorkflowPath: () => templatePath, normalizeLoraValue: v => v,
-    config, apiToGui, pathToMode: () => 'turbo', lastUsedWorkflowMode: 'turbo',
+    resolveImageRoute: () => ({ wfPath: templatePath, profile: workflowProfile(templatePath) }), normalizeLoraValue: v => v,
+    config, apiToGui, fitImageSize, compileLayoutPrompt, workflowModeForPath: () => 'turbo', recordWorkflowUse: () => 'turbo',
     PROMPT_PLACEHOLDER: '请输入画面描述', NODE_TITLES: imageSkill.NODE_TITLES,
     filterGlobalLoras: imageSkill.filterGlobalLoras, findNegativeEncodeNode: imageSkill.findNegativeEncodeNode,
     injectLoraNodes: imageSkill.injectLoraNodes, markLoraWorkflow,

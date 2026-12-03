@@ -7,9 +7,10 @@ import { angelOutfits, angelStandings, cleanAngelOutfits, validAngelScene, selec
 import { saveBase64Image, deleteImageFileByUrl } from '../imagePaths.js';
 import { invalidateGalleryCache } from '../galleryCache.js';
 import { extractImagePromptResponse } from '../imagePromptResponse.js';
-import { IMAGE_PROMPT_RULE, STANDING_IMAGE_PROMPT_RULE, STANDING_ROLE_PROMPTS } from '../../builtinRules.js';
+import { STANDING_IMAGE_PROMPT_RULE, STANDING_ROLE_PROMPTS } from '../../builtinRules.js';
 import { parseJson } from './repository.js';
 import { abortable } from './agent.js';
+import { getImagePromptRule } from '../imageModels.js';
 
 const categories = { avatar: 'avatargen', standing: 'standing', peek: 'peek' };
 const bad = text => Object.assign(new Error(text), { status: 400 });
@@ -19,7 +20,7 @@ export function buildAngelImageRequest(angel, kind, request, { systemRules, worl
   const role = kind === 'standing' ? STANDING_ROLE_PROMPTS[request.mode || 'normal'] : kind === 'avatar'
     ? '你是角色头像摄影师。按下方完整人格设计单人面部特写头像，脸部清晰、五官与标志性特征准确，表情符合性格，方形构图。'
     : '你是人像摄影师。拍下角色在指定日程时段活动的自然瞬间，不要求看镜头。时间、地点、光线取自该时段，不取当前墙钟；睡眠时闭眼、安静休息，符合角色外观与生活环境。计划快照不代表活动已经完成。';
-  const rules = (kind === 'standing' ? STANDING_IMAGE_PROMPT_RULE : IMAGE_PROMPT_RULE).rule_content;
+  const rules = (kind === 'standing' ? STANDING_IMAGE_PROMPT_RULE : getImagePromptRule(kind === 'peek' ? 'schedule' : null)).rule_content;
   const messages = [{ role: 'system', content: [systemRules, worldSetting].filter(Boolean).join('\n\n') }];
   if (worldSetting && worldRule) messages.push({ role: 'system', content: worldRule });
   messages.push({ role: 'system', content: `${role}\n\n${rules}\n直接输出英文生图提示词，不输出解释或 Markdown。` }, { role: 'system', content: persona });

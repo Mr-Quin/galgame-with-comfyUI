@@ -81,7 +81,7 @@ export const THINKING_CHAIN_ZH_CONTENT = `<thinking_chain>
 // 2. image_prompt — 生图提示词格式规则
 // ═══════════════════════════════════════════════════════════
 
-export const IMAGE_PROMPT_RULE_BODY = `Describe the image as a flowing, detailed scene in natural English — one continuous paragraph.
+const IMAGE_RULE_INTRO = `Describe the image as a flowing, detailed scene in natural English — one continuous paragraph.
 
 Priority order: for sexual, intimate, or physically intense scenes, what the bodies are doing outranks everything else — the exact state of those bodies and of their clothing > framing > environment > lighting > mood, and environment and lighting may never replace, postpone, or soften the physical action when it is present. For every other scene the normal order applies: what is happening > framing > environment > lighting > mood.
 
@@ -96,9 +96,9 @@ Follow this progression:
    - Choose a close-up for expressions or small gestures, a medium shot for body language and interaction, or a wider shot when the setting matters. Use foreground, middle ground, and background placement or gentle perspective foreshortening when useful to create spatial depth.
    - Specify focus deliberately: shallow depth of field with a softly blurred background for a clear subject emphasis, or deeper focus when multiple people or environmental details need to remain readable. Keep the important faces, actions, and objects in focus; background blur is not mandatory.
    - Weave only the chosen camera and focus cues into the English paragraph, concisely within the total character limit. Keep the viewpoint, gaze, pose, and perspective physically consistent; do not stack incompatible angles or add dramatic distortion merely for variety.
+`;
 
-2. **Characters — MUST:** When an existing IP character appears, begin their description with the character identity tag 'Name \\(Series\\)', preserving the escaped series parentheses. Follow it with clear natural-language sentences describing their defining appearance (hair, eyes, outfit, accessories, distinctive features), then their pose, expression, action, and spatial position in the frame. Example: 'hu tao \\(Genshin Impact\\) has long brown twin tails and bright red eyes. She wears a dark brown and red coat with gold accents, black shorts, and a black hat with a plum blossom ornament. She leans over a cluttered table with a mischievous grin while holding a controller with both hands.' Keep each character's appearance and action together; for multiple characters, specify their positions and repeat names where needed for clarity. This rule applies to the main character as well, not only to other IP characters: never introduce the main character with a role label such as 'the student', 'the girl', 'a woman', or 'I', and never omit their tag in a continuation frame or close-up. In a multi-image set, every imagePrompt must repeat the full 'Name \\(Series\\)' tag; never shorten it to 'the same character' or omit it because the frame is continuous.
-
+const IMAGE_RULE_SCENE_STEPS = `
 3. **Clothing — the exact, literal state.** Say what is worn and where each garment sits, and name the fabric and its position instead of summarising it. When the scene is sexual or intimate, include partial states and say exactly what has been moved and where it now sits and what is bare — hem pulled aside, strap off the shoulder, shirt open, a garment pulled down but not removed. Do not tidy the scene up: never add clothing that the scene removed, and never remove clothing the scene kept. When the scenario is an ordinary non-intimate one (bathing, sleeping, sports, swimming, weather) switch the outfit completely to what that scenario calls for.
 
 4. **Environment & Props** — Describe furniture, objects, and background elements that ground the scene in a lived-in space, and the surfaces bodies are resting on or against. If the conversation provides Environment reference (location, time of day, weather, setting details), weave them naturally into the description.
@@ -118,18 +118,94 @@ Follow this progression:
 
 8. Atmosphere — End with the emotional tone, e.g. 'conveying an atmosphere of joyful chaos and shared leisure'.
 
-Hard Rules:
-- **When an existing IP character appears, preserve the character identity tag 'Character \\(Series\\)' (e.g. 'Furina \\(Genshin Impact\\)'). At first mention, follow this tag with natural-language descriptions of the character's defining appearance. This includes the main character you are playing, even when the prompt is a close-up, a continuation frame, or the character is the only person in the scene. Do not wrap appearance descriptions in parentheses or require a fixed feature count; use accurate details from the character information without inventing missing features.**
-- **Explicit, not suggestive.** If the conversation contains a sexual act, describe that act directly and completely: the same participants, the same position, the same act, the same stage it is at. Never replace the act with mood, metaphor, or a summary, and never narrate around it.
-- **Never do any of these:** writing 'they make love', 'an intimate moment', 'things escalate', 'one thing leads to another'; saying the image is censored, implied, suggested, off-screen, or out of frame; hiding the subject behind a blanket, steam, a sheet, or a shadow when the scene is about that subject; showing only a face, a hand, or a wide shot at the moment the body is the subject; leaving out which part is doing what.
-- If other characters are mentioned without a specified series, assign them the same series as the main character. Example: 'Furina \\(Genshin Impact\\) and Lumine \\(Genshin Impact\\) are having a picnic together.'
-- ALL text in English. No Chinese characters anywhere.
-- Do not use unescaped double quotation marks ("). Use single quotation marks (') instead.
-- Multiple Characters — When there are 2+ characters, add an announcement of the total count explicitly (e.g. "Two people share the frame:" or "There are three people in the scene:"), then each one MUST have their own complete sentence with a distinct action that implies their spatial location in the scene (e.g. "on the floor", "near the window", "reclining on the sofa", "in the foreground"). Never merge multiple characters into one sentence or a shared list, or the model may render only one of them.`;
+Hard Rules:`;
+
+const IMAGE_RULE_EXPLICIT = `- **Explicit, not suggestive.** If the conversation contains a sexual act, describe that act directly and completely: the same participants, the same position, the same act, the same stage it is at. Never replace the act with mood, metaphor, or a summary, and never narrate around it.
+- **Never do any of these:** writing 'they make love', 'an intimate moment', 'things escalate', 'one thing leads to another'; saying the image is censored, implied, suggested, off-screen, or out of frame; hiding the subject behind a blanket, steam, a sheet, or a shadow when the scene is about that subject; showing only a face, a hand, or a wide shot at the moment the body is the subject; leaving out which part is doing what.`;
+
+const IMAGE_RULE_MULTIPLE_CHARACTERS = `- Multiple Characters — When there are 2+ characters, add an announcement of the total count explicitly (e.g. "Two people share the frame:" or "There are three people in the scene:"), then each one MUST have their own complete sentence with a distinct action that implies their spatial location in the scene (e.g. "on the floor", "near the window", "reclining on the sofa", "in the foreground"). Never merge multiple characters into one sentence or a shared list, or the model may render only one of them.`;
+
+export const IMAGE_PROMPT_RULE_BODY = [
+  IMAGE_RULE_INTRO,
+  `2. **Characters — MUST:** When an existing IP character appears, begin their description with the character identity tag 'Name \\(Series\\)', preserving the escaped series parentheses. Follow it with clear natural-language sentences describing their defining appearance (hair, eyes, outfit, accessories, distinctive features), then their pose, expression, action, and spatial position in the frame. Example: 'hu tao \\(Genshin Impact\\) has long brown twin tails and bright red eyes. She wears a dark brown and red coat with gold accents, black shorts, and a black hat with a plum blossom ornament. She leans over a cluttered table with a mischievous grin while holding a controller with both hands.' Keep each character's appearance and action together; for multiple characters, specify their positions and repeat names where needed for clarity. This rule applies to the main character as well, not only to other IP characters: never introduce the main character with a role label such as 'the student', 'the girl', 'a woman', or 'I', and never omit their tag in a continuation frame or close-up. In a multi-image set, every imagePrompt must repeat the full 'Name \\(Series\\)' tag; never shorten it to 'the same character' or omit it because the frame is continuous.`,
+  IMAGE_RULE_SCENE_STEPS,
+  `- **When an existing IP character appears, preserve the character identity tag 'Character \\(Series\\)' (e.g. 'Furina \\(Genshin Impact\\)'). At first mention, follow this tag with natural-language descriptions of the character's defining appearance. This includes the main character you are playing, even when the prompt is a close-up, a continuation frame, or the character is the only person in the scene. Do not wrap appearance descriptions in parentheses or require a fixed feature count; use accurate details from the character information without inventing missing features.**`,
+  IMAGE_RULE_EXPLICIT,
+  `- If other characters are mentioned without a specified series, assign them the same series as the main character. Example: 'Furina \\(Genshin Impact\\) and Lumine \\(Genshin Impact\\) are having a picnic together.'`,
+  `- ALL text in English. No Chinese characters anywhere.`,
+  `- Do not use unescaped double quotation marks ("). Use single quotation marks (') instead.`,
+  IMAGE_RULE_MULTIPLE_CHARACTERS,
+].join('\n');
 
 export const IMAGE_PROMPT_RULE = {
   rule_key: 'image_prompt',
   rule_content: `${IMAGE_PROMPT_RULE_BODY}\n- MAX 800 characters total.`,
+  is_active: 1,
+};
+
+// Rules for models that read plain prose through a large language-model text
+// encoder (MOSS-Image and similar). They know popular characters by plain name,
+// do not use escaped tag syntax, and can render quoted text.
+const PROSE_RULE_CHARACTERS = `2. **Characters — MUST:** Introduce every character with their name in plain words, followed by the series for an existing IP character, e.g. 'Hu Tao from Genshin Impact'. Never use escaped parentheses or tag syntax. Always follow the name with clear natural-language sentences describing their defining appearance (hair, eyes, outfit, accessories, distinctive features), then their pose, expression, action, and spatial position in the frame, because the image model may not know the character. Example: 'Hu Tao from Genshin Impact has long brown twin tails and bright red eyes. She wears a dark brown and red coat with gold accents, black shorts, and a black hat with a plum blossom ornament. She leans over a cluttered table with a mischievous grin while holding a controller with both hands.' Keep each character's appearance and action together; for multiple characters, specify their positions and repeat names where needed for clarity. This rule applies to the main character as well: never introduce the main character with a role label such as 'the student', 'the girl', 'a woman', or 'I', and never drop their name and appearance in a continuation frame or close-up. In a multi-image set, every imagePrompt must repeat the name and the defining appearance.`;
+
+const PROSE_RULE_IDENTITY = `- **Name every character in plain words and describe their defining appearance at first mention, including the main character you are playing, even in a close-up, a continuation frame, or when they are alone in the scene. Use accurate details from the character information without inventing missing features.**`;
+
+const PROSE_RULE_SERIES = `- If other characters are mentioned without a specified series, assign them the same series as the main character. Example: 'Furina and Lumine from Genshin Impact are having a picnic together.'`;
+
+const PROSE_RULE_LANGUAGE = `- Write the description in English. The only exception is text that must appear inside the image, which keeps its exact original wording and language.`;
+
+const PROSE_RULE_VISIBLE_TEXT = `- Visible text: put every word that must appear inside the image (signs, titles, captions, labels) in double quotation marks, exactly as it should read, and say where it sits, how large it is, its colour and its lettering style. Use no other double quotation marks; use single quotation marks elsewhere. When your answer is a JSON string value, escape these double quotation marks as \\".`;
+
+const PROSE_IMAGE_PROMPT_BODY = [
+  IMAGE_RULE_INTRO,
+  PROSE_RULE_CHARACTERS,
+  IMAGE_RULE_SCENE_STEPS,
+  PROSE_RULE_IDENTITY,
+  IMAGE_RULE_EXPLICIT,
+  PROSE_RULE_SERIES,
+  PROSE_RULE_LANGUAGE,
+  PROSE_RULE_VISIBLE_TEXT,
+  IMAGE_RULE_MULTIPLE_CHARACTERS,
+].join('\n');
+
+export const PROSE_IMAGE_PROMPT_RULE = {
+  rule_key: 'image_prompt',
+  rule_content: `${PROSE_IMAGE_PROMPT_BODY}\n- MAX 1500 characters total.`,
+  is_active: 1,
+};
+
+const LAYOUT_RULE_FORMAT = `Write the image prompt as one compact JSON object, a layout draft, instead of a plain paragraph. Use exactly this structure:
+
+{"caption":"A rain-soaked old train station at dusk, seen from a low three-quarter angle. Hu Tao from Genshin Impact has long brown twin tails and bright red eyes and wears a dark brown coat; she sits on a wooden bench on the right, holding a paper ticket and smiling at the viewer. Warm lamp light reflects on the wet platform, conveying a quiet, hopeful mood.","items":[{"label":"object","caption":"rusted station clock hanging from the ceiling","box":[80,40,300,260]},{"label":"character","caption":"Hu Tao sitting on the bench, holding a paper ticket","box":[520,300,960,980]},{"label":"text","caption":"bold white serif headline across the top","text":"LAST TRAIN HOME","box":[60,30,940,160]}]}
+
+Field rules:
+- caption (string, required): the whole scene as one English paragraph that follows the description rules below, at most 1200 characters. Do not repeat the wording of text items in it.
+- items (array, required, 1 to 8 entries): the elements that need a fixed place, background elements first and foreground last.
+- label (string, required): 'text' for lettering, 'character' for a person, 'object' for anything else.
+- caption (string, required in every item): a short English description of that element. For a text item, describe its lettering style, size, colour and alignment.
+- text (string, text items only): the exact wording to render, in its original language. Use \\n for a line break. Leave this field out of other items.
+- box (array of four integers, required): [x0, y0, x1, y1] measured from the top-left corner of the canvas on a 0 to 1000 scale for both axes, with x0 < x1 and y0 < y1.
+
+Output only the JSON object, with no code fence or explanation. When your answer is itself JSON, put this object into the image prompt field as a single string and escape its double quotation marks.
+
+Description rules for caption:`;
+
+const LAYOUT_RULE_VISIBLE_TEXT = `- Visible text: put every word that must appear inside the image in a text item, not in the caption.`;
+
+export const LAYOUT_IMAGE_PROMPT_RULE = {
+  rule_key: 'image_prompt',
+  rule_content: [
+    LAYOUT_RULE_FORMAT,
+    IMAGE_RULE_INTRO,
+    PROSE_RULE_CHARACTERS,
+    IMAGE_RULE_SCENE_STEPS,
+    PROSE_RULE_IDENTITY,
+    IMAGE_RULE_EXPLICIT,
+    PROSE_RULE_SERIES,
+    PROSE_RULE_LANGUAGE,
+    LAYOUT_RULE_VISIBLE_TEXT,
+    IMAGE_RULE_MULTIPLE_CHARACTERS,
+  ].join('\n'),
   is_active: 1,
 };
 

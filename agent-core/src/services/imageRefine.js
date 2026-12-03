@@ -34,6 +34,7 @@ import {
   HIRES_WORKFLOW, HIRES_ADVANCED_WORKFLOW, ACTIVE_WORKFLOW, PRO_WORKFLOW, autoRestoreMissing,
   resolveCustomWorkflowPath,
 } from './workflowTemplates.js';
+import { graphProfile, workflowProfile } from './imageModels.js';
 import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode } from './imageSkill.js';
 import { attachPngWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields, readImageWorkflow } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries } from './imageLoraProvenance.js';
@@ -85,6 +86,13 @@ function loadSourceWorkflow({ sourceMode, customWorkflow, scene } = {}) {
   } catch {
     return { wf: null, resolvedMode };
   }
+}
+
+function sourceProfile({ customWorkflow, sourceMode, embedded }) {
+  const file = [customWorkflow, sourceMode].find(name => name && resolveCustomWorkflowPath(name));
+  if (file) return workflowProfile(resolveCustomWorkflowPath(file));
+  const graph = embedded?.prompt || embedded?.workflow;
+  return graph ? graphProfile(graph) : { pipeline: { hires: true } };
 }
 
 export function getHiresImagePrompts(snapshot) {
@@ -371,6 +379,9 @@ async function refineImageOnComfy({
   const sourceBuf = buffer || (filePath ? fs.readFileSync(filePath) : null);
   if (!sourceBuf) throw new Error('filePath or buffer is required');
   const embedded = sourceWorkflow ?? await readImageWorkflow(sourceBuf);
+  if (!sourceProfile({ customWorkflow, sourceMode, embedded }).pipeline.hires) {
+    throw new Error('这张图片的生图模型不支持 HiresFix');
+  }
   const generation = embedded?.generation;
   const sharedSource = generation?.characterTriggersInPrompt || generation?.sharedCharacterTriggers?.length ? embedded : null;
   const fileExt = (ext || (filePath ? path.extname(filePath) : '') || '.png').toLowerCase();

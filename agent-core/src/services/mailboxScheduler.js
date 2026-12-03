@@ -1,5 +1,5 @@
 import { chatWithPreset } from './presets/narrative.js';
-import { getDb, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendOathRing } from './oathUtils.js';
 import { chatSync } from './lorebook/runtime.js';
@@ -18,6 +18,7 @@ import { ensureFontForCharacter } from './handwritingFontService.js';
 import { createCharacterTownLifeContext } from './characterTownLifeContext.js';
 import { createTownActorRegistry } from './town/townActorRegistry.js';
 import { speakLetter } from './speechService.js';
+import { getImagePromptRule } from './imageModels.js';
 
 const CHECK_INTERVAL = 60 * 1000;
 
@@ -237,7 +238,7 @@ async function generateReplyData(charId, charName, charBasePrompt, userContent, 
 
   // 通用回信与配图规范先于角色、来信、近期记录和动态篇幅。
   const hasWorld = Boolean(getWorldSetting());
-  const imageGuide = getGlobalRule('image_prompt')?.rule_content || '';
+  const imageGuide = getImagePromptRule('mailbox')?.rule_content || '';
   const replyRules = imageGuide ? `${MAILBOX_REPLY_RULES}\n\n【生图提示词编写规范】\n${imageGuide}` : MAILBOX_REPLY_RULES;
   const staticTexts = [
     getSystemRulesWithWorld({ roleplay: false }),

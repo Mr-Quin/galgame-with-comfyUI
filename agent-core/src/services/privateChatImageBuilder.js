@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { getDb, getGlobalRule, getWorldSetting } from '../db/index.js';
+import { getDb, getWorldSetting } from '../db/index.js';
 import { getSystemRulesWithWorld } from '../db/worldRepository.js';
 import { config } from '../config.js';
-import { DEFAULT_PRIVATE_CHAT_PERSONA, IMAGE_PROMPT_RULE, getWorldIntegrationRule } from '../builtinRules.js';
+import { DEFAULT_PRIVATE_CHAT_PERSONA, getWorldIntegrationRule } from '../builtinRules.js';
 import { captureLlmRoute } from '../llm/llm-client.js';
 import { chatSync as chatWithLorebook } from './lorebook/runtime.js';
 import { extractImagePromptResponse, requestNonEmptyImagePrompt } from './imagePromptResponse.js';
@@ -20,6 +20,7 @@ import { getLightNoteWithWeather } from './timeLight.js';
 import { matchAll } from './characterSearch.js';
 import { getUserName, matchUser } from './userSearch.js';
 import { SHARED_IMAGE_PROMPT_RULE, buildSharedImageTask } from './privateChatImagePrompt.js';
+import { getImagePromptRule } from './imageModels.js';
 
 function imageReferences(db, scanText, characterId) {
   const crossMatches = matchAll(scanText, characterId);
@@ -110,7 +111,7 @@ export function buildImagePromptMessages(conversationId, character, source = { k
   let personalityPrompt = buildCharacterPersona(character || {}, {
     variant: 'full', ...(isSharedImage && !isLivePhoto ? { outfits: null } : {}),
   }) || DEFAULT_PRIVATE_CHAT_PERSONA;
-  const imagePromptRule = getGlobalRule('image_prompt');
+  const imagePromptRule = getImagePromptRule('chat', { customWorkflow: character?.custom_workflow || undefined });
 
   // 2. 加载最近 3 轮历史（生图任务只需锚点上下文，取太多稀释注意力）
   const history = frozenHistory || db.prepare(`
@@ -261,7 +262,7 @@ export function buildProactiveImagePromptMessages(db, character, { greeting, mot
   const staticTexts = [
     getSystemRulesWithWorld({ roleplay: false }),
     world && getWorldIntegrationRule('photo'),
-    getGlobalRule('image_prompt')?.rule_content || IMAGE_PROMPT_RULE.rule_content,
+    getImagePromptRule('moments').rule_content,
   ].filter(Boolean);
   const personalityPrompt = appendOathRing(
     buildCharacterPersona(character, { variant: 'full', person: '角色' }) || character.display_name,

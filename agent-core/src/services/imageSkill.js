@@ -26,38 +26,30 @@ import { config, getNovelaiApiKey } from '../config.js';
 import { matchesGlobalLoraScene } from '../utils/globalLora.js';
 import { generateNovelaiImage } from './novelaiClient.js';
 import {
-  captureLocalComfyHealth, isImageProviderUnavailable, normalizeImageProvider,
+  captureLocalComfyHealth, isImageProviderUnavailable,
   reportComfyConnectionFailure, reportComfyConnectionSuccess, unavailableImageResult,
 } from './imageServiceHealth.js';
 import { acquireSlot, releaseSlot } from './llmConcurrency.js';
 import { prepareImagePrompt } from './imagePromptPreparer.js';
 
 const _limitEnabled = () => config.features.serializeBackgroundLLM;
-import { ACTIVE_WORKFLOW, PRO_WORKFLOW, checkWorkflowHealth, resolveCustomWorkflowPath } from './workflowTemplates.js';
+import { checkWorkflowHealth } from './workflowTemplates.js';
+import {
+  compileLayoutPrompt, fitImageSize, getLastWorkflowMode, recordWorkflowUse, resolveImageRoute, resolveWorkflowPath,
+  routePurpose, routedWorkflowPath, workflowModeForPath,
+} from './imageModels.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
-const BASE_WORKFLOW_PATH = path.join(WORKFLOW_DIR, ACTIVE_WORKFLOW);
-const PRO_WORKFLOW_PATH = path.join(WORKFLOW_DIR, PRO_WORKFLOW);
 
-let lastUsedWorkflowMode = (config.workflow?.mode === 'base') ? 'base' : 'turbo';
-
-function pathToMode(wfPath) {
-  const name = path.basename(wfPath);
-  if (name === PRO_WORKFLOW) return 'base';
-  if (name === ACTIVE_WORKFLOW) return 'turbo';
-  // 自定义工作流：以文件名本身作为标识，供 image_tasks.workflow_template 记录、HiresFix 继承
-  return name;
-}
-
-export function getLastWorkflowMode() {
-  return lastUsedWorkflowMode;
-}
+export { getLastWorkflowMode };
 
 /** Freeze the configurable inputs for a multi-image batch without changing global settings. */
 export function captureImageGenerationConfig(scene, workflowScene = null) {
+  const purpose = routePurpose({ scene });
+  const routed = purpose ? routedWorkflowPath(purpose) : null;
   return {
-    customWorkflow: path.basename(resolveWorkflowPath(workflowScene)),
+    customWorkflow: path.basename(routed || resolveWorkflowPath(workflowScene)),
     globalLoraSnapshot: structuredClone(filterGlobalLoras(config.comfyui.globalLora || [], scene)),
     qualityPrompt: config.comfyui.qualityPrompt || '',
     negativePrompt: config.comfyui.negativePrompt || '',
@@ -65,33 +57,6 @@ export function captureImageGenerationConfig(scene, workflowScene = null) {
 }
 
 export { checkWorkflowHealth };
-
-/**
- * 根据全局模式和场景选择工作流文件
- * @param {'chat'|'group'|'portrait'|'moments'|'events'|'schedule'|'mailbox'|'sticker'} [scene]
- * @returns {string} 工作流文件路径
- */
-function resolveWorkflowPath(scene) {
-  const mode = config.workflow?.mode || 'turbo';
-  if (mode === 'turbo') return BASE_WORKFLOW_PATH;
-  if (mode === 'base') return PRO_WORKFLOW_PATH;
-
-  // custom: 全局自定义工作流；文件缺失时回退 turbo，保证生图不中断
-  if (mode === 'custom') {
-    const custom = resolveCustomWorkflowPath(config.workflow?.customTemplate);
-    if (custom) return custom;
-    console.warn(`[imageSkill] Custom workflow "${config.workflow?.customTemplate || ''}" not found, falling back to turbo`);
-    return BASE_WORKFLOW_PATH;
-  }
-
-  // hybrid: 根据场景选择
-  if (mode === 'hybrid' && scene) {
-    const scenePref = config.workflow.scene?.[scene] || 'turbo';
-    return scenePref === 'base' ? PRO_WORKFLOW_PATH : BASE_WORKFLOW_PATH;
-  }
-  // hybrid + 无 scene: 沿用上一次实际使用的模式
-  return lastUsedWorkflowMode === 'base' ? PRO_WORKFLOW_PATH : BASE_WORKFLOW_PATH;
-}
 
 const PROMPT_PLACEHOLDER = '请输入画面描述';
 
@@ -188,16 +153,13 @@ export function filterGlobalLoras(loras, currentScene) {
  *        显式传 null 表示不按场景选择（沿用上次模式），与 scene 解耦
  */
 function buildWorkflow(promptText, overrides = {}) {
-  // 用 undefined 区分"没传"与"显式不按场景选工作流"：后者传 null
-  const workflowScene = overrides.workflowScene !== undefined ? overrides.workflowScene : overrides.scene;
-  let wfPath = overrides.customWorkflow
-    ? (fs.existsSync(path.join(WORKFLOW_DIR, overrides.customWorkflow))
-        ? path.join(WORKFLOW_DIR, overrides.customWorkflow)
-        : resolveWorkflowPath(workflowScene))
-    : resolveWorkflowPath(workflowScene);
+  const route = overrides.route ?? resolveImageRoute({ ...overrides, imageProvider: 'comfyui' });
+  const { profile } = route;
+  let wfPath = route.wfPath;
   // 全局 LoRA 前置 + 角色 LoRA，按 path 去重（全局优先），关闭的 LoRA 跳过
-  const globalLoras = overrides.globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], overrides.scene);
-  const providedLoras = (overrides.loras || [])
+  const loraEnabled = profile.pipeline.lora;
+  const globalLoras = loraEnabled ? (overrides.globalLoraSnapshot ?? filterGlobalLoras(config.comfyui.globalLora || [], overrides.scene)) : [];
+  const providedLoras = (loraEnabled ? overrides.loras || [] : [])
     .map(l => ({ ...l, path: normalizeLoraValue(l.path) }))
     .filter(l => l.path && typeof l.path === 'string');
   const seen = new Set();
@@ -211,7 +173,6 @@ function buildWorkflow(promptText, overrides = {}) {
   if (overrides.customWorkflow) {
     const customPath = path.join(WORKFLOW_DIR, overrides.customWorkflow);
     if (fs.existsSync(customPath)) {
-      wfPath = customPath;
       console.log(`[imageSkill] Using custom workflow: ${overrides.customWorkflow}`);
     } else {
       console.warn(`[imageSkill] Custom workflow not found: ${overrides.customWorkflow}, using base workflow`);
@@ -229,19 +190,33 @@ function buildWorkflow(promptText, overrides = {}) {
   }
   wf = JSON.parse(JSON.stringify(wf));
 
+  const size = fitImageSize(overrides.width ?? config.comfyui.width, overrides.height ?? config.comfyui.height, profile.size);
   const defaults = {
-    [NODE_TITLES.artist]: overrides.artist ?? config.comfyui.artist,
-    [NODE_TITLES.width]:  overrides.width  ?? config.comfyui.width,
-    [NODE_TITLES.height]: overrides.height ?? config.comfyui.height,
+    [NODE_TITLES.width]:  size.width,
+    [NODE_TITLES.height]: size.height,
   };
-  // 质量提示词：非空才覆盖工作流节点里的默认值，留空不注入
-  const qualityValue = overrides.qualityPrompt ?? config.comfyui.qualityPrompt;
-  const qualityPrompt = typeof qualityValue === 'string' ? qualityValue.trim() : '';
-  if (qualityPrompt) defaults[NODE_TITLES.quality] = qualityPrompt;
-  // 负面提示词：非空才覆盖工作流节点里的默认值，留空不注入
-  const negativeValue = overrides.negativePrompt ?? config.comfyui.negativePrompt;
-  const negativePrompt = typeof negativeValue === 'string' ? negativeValue.trim() : '';
-  if (negativePrompt) defaults[NODE_TITLES.negative] = negativePrompt;
+  let negativePrompt = '';
+  if (profile.pipeline.globalPrompts) {
+    defaults[NODE_TITLES.artist] = overrides.artist ?? config.comfyui.artist;
+    // 质量提示词：非空才覆盖工作流节点里的默认值，留空不注入
+    const qualityValue = overrides.qualityPrompt ?? config.comfyui.qualityPrompt;
+    const qualityPrompt = typeof qualityValue === 'string' ? qualityValue.trim() : '';
+    if (qualityPrompt) defaults[NODE_TITLES.quality] = qualityPrompt;
+    // 负面提示词：非空才覆盖工作流节点里的默认值，留空不注入
+    const negativeValue = overrides.negativePrompt ?? config.comfyui.negativePrompt;
+    negativePrompt = typeof negativeValue === 'string' ? negativeValue.trim() : '';
+    if (negativePrompt) defaults[NODE_TITLES.negative] = negativePrompt;
+  } else {
+    // Global artist, quality and negative strings are written for tag models; other
+    // models keep their workflow's own text unless their profile sets one.
+    if (profile.defaults.artist !== undefined) defaults[NODE_TITLES.artist] = profile.defaults.artist;
+    if (profile.defaults.quality !== undefined) defaults[NODE_TITLES.quality] = profile.defaults.quality;
+    if (profile.defaults.negative !== undefined) {
+      negativePrompt = profile.defaults.negative;
+      defaults[NODE_TITLES.negative] = negativePrompt;
+    }
+  }
+  if (profile.family === 'layout_json') promptText = compileLayoutPrompt(promptText, size.width, size.height);
 
   for (const node of wf.nodes || []) {
     if (!Array.isArray(node.widgets_values)) continue;
@@ -306,9 +281,8 @@ function buildWorkflow(promptText, overrides = {}) {
     });
   }
 
-  console.log(`[imageSkill] Workflow built: ${path.basename(wfPath)} (${pathToMode(wfPath)})${hasLoras ? ` (${loras.length} lora(s))` : ''}`);
-  lastUsedWorkflowMode = pathToMode(wfPath);
-  return { wf, wfPath, wfMode: lastUsedWorkflowMode };
+  console.log(`[imageSkill] Workflow built: ${path.basename(wfPath)} (${workflowModeForPath(wfPath)}, ${profile.family})${hasLoras ? ` (${loras.length} lora(s))` : ''}`);
+  return { wf, wfPath, wfMode: recordWorkflowUse(wfPath), profile };
 }
 
 /**
@@ -475,7 +449,7 @@ const MAX_SUBMIT_RETRIES = 2;
 async function submitWithRetry(rawPrompt, {
   artist, width, height, onProgress, submitRetries = MAX_SUBMIT_RETRIES,
   loras, characterLoraActors, customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
-  sourceWorkflow,
+  sourceWorkflow, route,
   imageProvider = config.comfyui.imageProvider,
   localComfyHealth,
   outputScope,
@@ -491,8 +465,14 @@ async function submitWithRetry(rawPrompt, {
     return submitNovelaiImage(rawPrompt, { artist, onProgress, normalizeCountTags, signal, ...(gameDimensions ? { width, height, negativePrompt } : {}) });
   }
 
+  if (!sourceWorkflow) route ??= resolveImageRoute({ customWorkflow, scene, workflowScene, imageProvider: 'comfyui' });
+  const pipeline = route?.profile.pipeline;
+  if (pipeline && !pipeline.lora) {
+    loras = undefined;
+    characterLoraActors = undefined;
+  }
   // 1. 汇总数量标签。需要保留原料原文的自然语言提示词会显式跳过此步。
-  const finalPrompt = sourceWorkflow || !normalizeComfyCountTags ? rawPrompt : finalizeCountTags(rawPrompt);
+  const finalPrompt = sourceWorkflow || !normalizeComfyCountTags || !pipeline.countTags ? rawPrompt : finalizeCountTags(rawPrompt);
   const sharedCharacterTriggers = !sourceWorkflow && characterLoraActors?.length > 1
     ? collectSharedLoraTriggers(finalPrompt, loras || [], characterLoraActors, normalizeLoraValue)
     : undefined;
@@ -508,7 +488,7 @@ async function submitWithRetry(rawPrompt, {
     wfMode: 'original',
   } : buildWorkflow(finalPrompt, {
     artist, width, height, loras, sharedCharacterTriggers,
-    customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt,
+    customWorkflow, scene, workflowScene, globalLoraSnapshot, qualityPrompt, negativePrompt, route,
   });
   if (onProgress) onProgress({ stage: 'submitting' });
 
@@ -531,7 +511,7 @@ async function submitWithRetry(rawPrompt, {
     try {
       const result = await submitWorkflow(wf, (p) => {
         if (onProgress) onProgress({ stage: 'generating', ...p });
-      }, recomposed?.generation, { signal });
+      }, recomposed?.generation, { signal, escapeParens: pipeline?.escapeParens !== false });
       reportComfyConnectionSuccess(localComfyHealth);
       if (result.images.length > 0) {
         console.log(`\n🎨 [imageSkill] 图片生成完成: ${result.images.length} 张 (workflow: ${wfMode}, promptId: ${result.promptId})`);
@@ -564,16 +544,18 @@ let lastHighTime = 0;
 const QUIET = 180_000;        // 高优任务后 180s 内不派发低优
 
 function imageProviderForRequest(opts) {
-  return opts.sourceWorkflow ? 'comfyui' : normalizeImageProvider(opts.imageProvider ?? config.comfyui.imageProvider);
+  return opts.sourceWorkflow ? 'comfyui' : resolveImageRoute(opts).provider;
 }
 
 async function _execute(rawPrompt, opts) {
   const { signal } = opts;
   signal?.throwIfAborted();
-  const provider = imageProviderForRequest(opts);
+  const route = opts.sourceWorkflow ? null : resolveImageRoute(opts);
+  const provider = route ? route.provider : 'comfyui';
   if (isImageProviderUnavailable(provider)) return unavailableImageResult();
   const submissionOptions = {
     ...opts,
+    route,
     imageProvider: provider,
     localComfyHealth: provider === 'comfyui' ? captureLocalComfyHealth() : null,
   };
@@ -591,7 +573,7 @@ async function _execute(rawPrompt, opts) {
     }
     const preparation = await prepareImagePrompt(rawPrompt, {
       ragQuery: opts.ragQuery,
-      disableRAG: opts.disableRAG === true,
+      disableRAG: opts.disableRAG === true || route.profile.pipeline.ragTags === false,
       scene: opts.promptScene || opts.scene || 'chat',
       alreadyPrepared: opts.alreadyPrepared === true,
       skipOptimization: opts.skipOptimization === true,

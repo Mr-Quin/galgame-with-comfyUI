@@ -12,7 +12,7 @@
  * 纯函数（normalizeNewspaperDraft / build*Block / buildComplaintTopic 等）导出供测试。
  */
 
-import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
 import { chatWithPreset } from './presets/narrative.js';
 import { generateImageRaw } from './imageSkill.js';
 import { recordCompletedImageTask } from './imageTaskRecorder.js';
@@ -26,6 +26,7 @@ import { buildCharacterPersona } from './characterPersona.js';
 import { getActiveOutfits } from './outfitService.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { ITEM_EFFECTS, WORLD_OUTFIT_CHANCE } from './itemService.js';
+import { getImagePromptRule } from './imageModels.js';
 
 export const NEWSPAPER_NAME = '邻舍日报';
 export const NEWSPAPER_TAGLINE = '今日事 · 早知道';
@@ -435,6 +436,7 @@ async function generateNewsImage(prompt, { ragQuery, loras, character } = {}) {
     width: config.comfyui.momentsWidth,
     height: config.comfyui.momentsHeight,
     scene: 'moments',
+    purpose: 'newspaper',
     priority: 'low',
     ...(loras?.length ? { customWorkflow: character?.custom_workflow || null, loras } : {}),
   });
@@ -773,7 +775,7 @@ export function buildFormatPrompt(withWorldState, featuredName = '今日主角',
     ? `\n- "world_state" 字段：这次报纸要附带一条影响全镇所有人的当日状态。状态内容已由编辑部锁定为素材里【今日镇内异变】给到的效果（${worldLoot?.kind === 'transform' ? '变身形态' : '服装'}：「${worldLoot?.name || ''}」），全镇每个居民今天都受它影响——不得替换成其他类型的状态，也不得只影响部分人。要求：符合<world_setting>；一天内自然消退；好玩、可以被演绎，禁止灾难、死亡、不可逆的恶意向设定。`
     : `\n- 这次报纸不带 "world_state" 字段，输出里不要出现它。`;
   // 全局「图片生成规则」（设置页可编辑）对报纸配图同样生效，口径与朋友圈发帖一致
-  const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imageRules = String(getImagePromptRule('newspaper')?.rule_content || '').trim();
 
   return `请严格按照以下 JSON 格式输出，不要输出任何解释或 JSON 以外的文字：
 

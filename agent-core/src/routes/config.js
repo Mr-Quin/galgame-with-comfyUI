@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
-import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, getLlmRouting, updateLlmRouting, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
+import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowRoutes, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, getLlmRouting, updateLlmRouting, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
   getGlobalLoraSettings, updateGlobalLora, addGlobalLoraPreset, activateGlobalLoraPreset, deleteGlobalLoraPreset, updateGlobalLoraLibrary, getDraftLlmApiKey,
 } from '../config.js';
 import { resetClient, chatSync, resetFreeEggFailureCount, testLlmConnection, captureLlmRoute, getLlmRouteContext } from '../llm/llm-client.js';
@@ -948,6 +948,13 @@ router.put('/workflow-mode', (req, res) => {
 router.put('/workflow-scene', (req, res) => {
   const { scene } = req.body;
   const result = updateWorkflowScene(scene);
+  if (!result.ok) return res.status(400).json(result);
+  res.json({ ok: true, workflow: getWorkflowConfig() });
+});
+
+// PUT /api/config/workflow-routes — 为部分用途指定专用工作流（对所有模式生效）
+router.put('/workflow-routes', (req, res) => {
+  const result = updateWorkflowRoutes(req.body?.routes);
   if (!result.ok) return res.status(400).json(result);
   res.json({ ok: true, workflow: getWorkflowConfig() });
 });

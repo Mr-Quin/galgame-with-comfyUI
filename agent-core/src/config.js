@@ -9,6 +9,7 @@ import { setSetting, setSettings, getSetting, GLOBAL_LORA_PRESETS_KEY, GLOBAL_LO
 import { enabledGlobalLoras, loraLibraryFields, loraModelFields, loraPathKey } from './utils/globalLora.js';
 import { notifyWeatherSourceChange } from './services/weatherSource.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './llm/modelCapabilities.js';
+import { isRoutePurpose, isRouteTarget } from './services/imagePurposes.js';
 import { parseServiceAccount, normalizeVertexRegion } from './llm/vertex-client.js';
 import { FOREGROUND_FEATURE_IDS, LLM_MODULES } from './llm/featureCatalog.js';
 import { LEGACY_FAST_MODULE_IDS } from './llm/legacyRouting.js';
@@ -325,6 +326,8 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
       mailbox: 'base',
       town: 'turbo',   // AI 小镇像素素材
     },
+    // 用途 → 工作流（'turbo' | 'base' | workflow/ 下的文件名），对所有模式生效；空对象表示全部跟随模式
+    routes: {},
   },
   user: {
     nickname: process.env.USER_NICKNAME || '用户',
@@ -1063,8 +1066,29 @@ export function updateWorkflowScene(scene) {
   return { ok: true };
 }
 
+export function updateWorkflowRoutes(routes) {
+  if (!routes || typeof routes !== 'object' || Array.isArray(routes)) {
+    return { ok: false, error: 'routes must be an object' };
+  }
+  const next = { ...(config.workflow.routes || {}) };
+  for (const [purpose, target] of Object.entries(routes)) {
+    if (!isRoutePurpose(purpose)) return { ok: false, error: `unknown purpose: ${purpose}` };
+    if (target === '' || target === null) {
+      delete next[purpose];
+    } else if (isRouteTarget(target)) {
+      next[purpose] = target;
+    } else {
+      return { ok: false, error: `invalid workflow for ${purpose}` };
+    }
+  }
+  config.workflow.routes = next;
+  persistSettingSync('workflow_routes', JSON.stringify(next));
+  console.log('[config] workflowRoutes =', next);
+  return { ok: true };
+}
+
 export function getWorkflowConfig() {
-  return { ...config.workflow };
+  return { ...config.workflow, routes: { ...(config.workflow.routes || {}) } };
 }
 
 export function updateWeatherConfig(city) {

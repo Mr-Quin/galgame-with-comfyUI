@@ -15,7 +15,7 @@
 
 import { captureLlmRoute } from '../llm/llm-client.js';
 import { randomUUID } from 'node:crypto';
-import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { appendOathRing } from './oathUtils.js';
 import { chatWithPreset } from './presets/narrative.js';
 import { generateImageRaw } from './imageSkill.js';
@@ -35,6 +35,7 @@ import { getTimeTag, getLightNoteWithWeather } from './timeLight.js';
 import { matchAll } from './characterSearch.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
+import { getImagePromptRule } from './imageModels.js';
 
 // ── 生活片段类型库（事件类型存于 event_types 表，见 db/index.js 的 seedEventLibraries）──
 // 每个类型描述的是"角色今天的生活进入了哪一种状态"，不是"发生了什么剧情"。
@@ -334,7 +335,7 @@ export async function generateEvent(character, options = {}) {
   const jailbreakPrompt = worldSetting
     ? getSystemRulesWithWorld({ roleplay: false })
     : getSystemRules({ roleplay: false });
-  const imageRules = getGlobalRule('image_prompt');
+  const imageRules = getImagePromptRule('events');
   const imageRulesText = imageRules?.rule_content || '';
 
   const timeTag = getTimeTag(now, false);
@@ -726,7 +727,7 @@ export async function generateNextBranch(character, event, choice, deps = {}) {
   const jailbreakPrompt = worldSetting2
     ? getSystemRulesWithWorld({ roleplay: false })
     : getSystemRules({ roleplay: false });
-  const imageRules = getGlobalRule('image_prompt');
+  const imageRules = getImagePromptRule('events');
   const imageRulesText = imageRules?.rule_content || '';
 
   const weatherNote = getLightNoteWithWeather(now);

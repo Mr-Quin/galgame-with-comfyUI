@@ -476,6 +476,15 @@ export function loadSystemSettings(db) {
       }
       applied++;
     }
+    if (row.setting_key === 'workflow_routes') {
+      try {
+        const routes = JSON.parse(row.setting_value);
+        if (routes && typeof routes === 'object' && !Array.isArray(routes)) config.workflow.routes = routes;
+      } catch {
+        /* keep defaults */
+      }
+      applied++;
+    }
     // 小镇参数 JSON 配置（v2 管理面板）
     if (row.setting_key === 'town_settings') {
       try {

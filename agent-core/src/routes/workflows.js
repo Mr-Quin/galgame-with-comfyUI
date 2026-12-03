@@ -14,7 +14,7 @@ router.get('/', (req, res) => {
   try {
     const EXCLUDED = new Set([ACTIVE_WORKFLOW, PRO_WORKFLOW]);
     const files = fs.readdirSync(WORKFLOW_DIR)
-      .filter(f => f.endsWith('.json') && !EXCLUDED.has(f))
+      .filter(f => f.endsWith('.json') && !f.endsWith('.profile.json') && !EXCLUDED.has(f))
       .map(f => ({ filename: f, label: f.replace('.json', '') }));
     res.json({ workflows: files });
   } catch (err) {

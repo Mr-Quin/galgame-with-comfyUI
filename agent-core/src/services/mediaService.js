@@ -22,7 +22,7 @@ import { chatWithPreset } from './presets/narrative.js';
  * 为避免靠名字匹配出错，发帖人**按下标指派**：提示词里明确「第 N 条由『某某』本人发布」。
  */
 
-import { getDb, getSetting, setSetting, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSetting, setSetting, getSystemRules, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatSync } from './lorebook/runtime.js';
 import { generateImageRaw } from './imageSkill.js';
@@ -36,6 +36,7 @@ import { extractFirstJson, repairJson } from './eventGenerator.js';
 import { buildCharacterPersona } from './characterPersona.js';
 import { charArtistOverrideWithFallback } from './characterImageOpts.js';
 import { mediaAvatarLibrary } from './mediaAvatarLibrary.js';
+import { getImagePromptRule } from './imageModels.js';
 
 /** 一次刷新默认抽多少条 */
 export const DEFAULT_BATCH_SIZE = 6;
@@ -459,7 +460,7 @@ export function buildFormatPrompt(outlet, boards, authors) {
       + `其余帖子的 author 填一个符合该媒体气质的匿名用户名（每个都不同）。`
     : `author 填一个符合该媒体气质的匿名用户名（每个都不同）。`;
 
-  const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imageRules = String(getImagePromptRule('media')?.rule_content || '').trim();
 
   return `请严格按照以下 JSON 格式输出，不要输出任何解释或 JSON 以外的文字：
 
@@ -599,7 +600,7 @@ function buildMediaInterviewRequest(outlet, formatRules, task, scanText = task) 
 
 /** 周刊的输出格式约束（结构对齐游戏内《狸狸周刊》的实际版式） */
 function buildWeeklyFormatPrompt() {
-  const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imageRules = String(getImagePromptRule('media')?.rule_content || '').trim();
   return `只返回一个合法的 JSON 对象。严格使用以下示例的字段和结构生成一期周刊，禁止代码围栏、解释和额外字段。
 
 {
@@ -792,7 +793,7 @@ export function normalizeWeeklyDraft(raw, prevVolume = 0) {
 
 /** 海报的输出格式约束（结构对齐游戏内《狸狸八卦》的海报版式） */
 function buildPosterFormatPrompt() {
-  const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imageRules = String(getImagePromptRule('media')?.rule_content || '').trim();
   return `请严格按照以下 JSON 格式输出这一张海报，不要输出任何解释或 JSON 以外的文字：
 
 {
@@ -926,7 +927,7 @@ export function normalizePosterDraft(raw, prevNo = 0) {
 
 /** 门户的门户层格式（骨架，故意写得短，产出控制在一千多字符） */
 function buildPortalFormatPrompt() {
-  const imageRules = String(getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imageRules = String(getImagePromptRule('media')?.rule_content || '').trim();
   return `本期请**只输出门户骨架**（不要写正文内容），严格按以下 JSON 格式，不要输出任何解释或 JSON 以外的文字：
 
 {
@@ -1381,6 +1382,7 @@ async function generateMediaImage(prompt, character = null, priority = 'low', ra
     width: config.comfyui.momentsWidth,
     height: config.comfyui.momentsHeight,
     scene: 'moments',
+    purpose: 'media',
     priority,
     ...(loras.length ? { customWorkflow: character?.custom_workflow || null, loras } : {}),
   });

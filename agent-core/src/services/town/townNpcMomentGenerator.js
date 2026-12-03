@@ -8,7 +8,7 @@ import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../worldL
  * 帖子落 moment_posts（npc_id 作者，与角色作者互斥），评论/点赞/feed 与角色帖共用。
  */
 
-import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../../db/index.js';
+import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../../db/index.js';
 import { chatWithPreset } from '../presets/narrative.js';
 import { generateImageRaw as defaultGenerateImageRaw } from '../imageSkill.js';
 import { saveBase64Image } from '../imagePaths.js';
@@ -21,6 +21,7 @@ import { createTownActorRegistry } from './townActorRegistry.js';
 import { townNpcPortraitUrl } from './townNpcEventGenerator.js';
 import { MOMENT_FORMS, weightedPick, MOMENT_SINGLE_FOCUS_RULE, MOMENT_TONE_RULES, MOMENT_IMAGE_RULES, MOMENT_POST_FORMAT } from '../momentForms.js';
 import { parseMomentResponse } from '../momentResponseParser.js';
+import { getImagePromptRule } from '../imageModels.js';
 
 function toSQLite(iso) {
   if (!iso) return iso;
@@ -142,7 +143,7 @@ export async function generateTownNpcMoment(npc, opts = {}) {
   // 3. LLM 生成文案 + 配图提示词
   const worldSetting = getWorldSetting();
   const permissionPrompt = worldSetting ? getSystemRulesWithWorld({ roleplay: false }) : getSystemRules({ roleplay: false });
-  const imagePromptRule = getGlobalRule('image_prompt');
+  const imagePromptRule = getImagePromptRule('moments');
   const imagePromptGuide = imagePromptRule?.rule_content || '';
   const now = new Date();
   const weatherNote = getLightNoteWithWeather(now);

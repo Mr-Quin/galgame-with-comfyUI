@@ -3,10 +3,10 @@
  * 从上下文与 MaiBot 回复中提取生图 prompt（复用主聊天流 needImage 二次请求的思路）。
  */
 import { chatSync } from '../services/lorebook/runtime.js';
-import { IMAGE_PROMPT_RULE } from '../builtinRules.js';
 import { getTimeLightInline } from '../services/timeLight.js';
 import { buildCharacterPersona } from '../services/characterPersona.js';
 import { buildChatLines } from './textCleaner.js';
+import { getImagePromptRule } from '../services/imageModels.js';
 
 function cleanDirectPrompt(raw) {
   // 只做最外层清洗，不再解析 JSON
@@ -40,7 +40,7 @@ export function buildImagePromptMessages({ character, user_message, reply_text, 
   systemParts.push(`角色设定：\n${personality.slice(0, 2000)}`);
 
   const environmentRef = buildEnvironmentReference();
-  const rulePart = `画面描述规则：\n${IMAGE_PROMPT_RULE.rule_content}`;
+  const rulePart = `画面描述规则：\n${getImagePromptRule('chat').rule_content}`;
   systemParts.push(environmentRef ? `${rulePart}\n\n${environmentRef}` : rulePart);
   systemParts.push('直接输出英文画面描述本身，不要输出 JSON、不要代码块、不要引号，也不要输出任何其他内容。');
 

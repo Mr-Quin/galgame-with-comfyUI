@@ -2,7 +2,7 @@ import { appendWorldLanguageStyle, hasActiveWorldLanguageStyle } from '../servic
 import { scheduleMomentCompanions } from '../services/scheduleParticipants.js';
 import { Router } from 'express';
 import { saveBase64Image } from '../services/imagePaths.js';
-import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { isMomentDreamEnabled } from '../db/settings.js';
 import { chatWithPreset } from '../services/presets/narrative.js';
 import { config } from '../config.js';
@@ -838,7 +838,7 @@ async function generateMomentPostImpl(character, opts = {}) {
 
   const postingTaskIntro = '你正在发朋友圈。用自己的账号，把此刻想分享的生活片段发给熟人。';
 
-  const imagePromptRule = getGlobalRule('image_prompt');
+  const imagePromptRule = getImagePromptRule('moments');
   const imagePromptGuide = imagePromptRule?.rule_content || '';
 
   // 誓约只作为配图中的视觉信息，不影响朋友圈正文。
@@ -1149,7 +1149,7 @@ async function generateSpecialScheduleMoment({ characterId, activity }) {
     ? getSystemRulesWithWorld({ roleplay: false })
     : getSystemRules({ roleplay: false });
 
-  const imagePromptRule = getGlobalRule('image_prompt');
+  const imagePromptRule = getImagePromptRule('moments');
   const imagePromptGuide = imagePromptRule?.rule_content || '';
 
   const now = new Date();
@@ -1283,6 +1283,7 @@ export { generateMomentPost };
 import { setMomentPostGenerator, setTownNpcPostGenerator } from '../services/momentScheduler.js';
 import { setSpecialScheduleMomentGenerator } from '../services/scheduleSpecialMoment.js';
 import { generateTownNpcMoment } from '../services/town/townNpcMomentGenerator.js';
+import { getImagePromptRule } from '../services/imageModels.js';
 setMomentPostGenerator(generateMomentPost);
 setTownNpcPostGenerator(npc => generateTownNpcMoment(npc, { broadcastPost: broadcastNewPost }));
 setSpecialScheduleMomentGenerator(generateSpecialScheduleMoment);

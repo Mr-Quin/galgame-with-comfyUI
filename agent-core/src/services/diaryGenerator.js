@@ -20,7 +20,7 @@
  * 分辨率取朋友圈宽高并随机横竖，逐图独立随机，priority 固定 high。
  */
 
-import { getDb, getSystemRulesWithWorld, getGlobalRule, getWorldSetting } from '../db/index.js';
+import { getDb, getSystemRulesWithWorld, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { chatWithPreset } from './presets/narrative.js';
 import { generateImage } from './imageSkill.js';
@@ -34,6 +34,7 @@ import { getTodaySchedule } from './scheduleManager.js';
 import { startBackgroundTask } from './imageEditTasks.js';
 import { config } from '../config.js';
 import { getLocalDateKey } from '../utils/localDate.js';
+import { getImagePromptRule } from './imageModels.js';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -125,7 +126,7 @@ export function buildDiaryMessages({ character, dateKey, scheduleText, eventText
   }
 
   // system2：静态任务层（身份 + 口吻要求 + 输出结构 + 生图提示词规范）
-  const imageGuide = getGlobalRule('image_prompt')?.rule_content || '';
+  const imageGuide = getImagePromptRule('diary')?.rule_content || '';
   const imageGuideBlock = imageGuide ? `\n\n【生图提示词编写规范】\n${imageGuide}` : '';
   msgs.push({
     role: 'system',
@@ -323,6 +324,7 @@ async function generateDiaryImages({ character, content, prompts, onProgress }) 
       width,
       height,
       scene: 'moments',
+      purpose: 'diary',
       priority: 'high',
       loras: charLoras,
       customWorkflow,

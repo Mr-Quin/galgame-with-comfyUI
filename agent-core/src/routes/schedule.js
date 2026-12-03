@@ -14,7 +14,7 @@
  */
 
 import { Router } from 'express';
-import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
 import { getWorldIntegrationRule } from '../builtinRules.js';
 import { appendOathRing } from '../services/oathUtils.js';
 import { buildCharacterPersona } from '../services/characterPersona.js';
@@ -45,6 +45,7 @@ import { createTownActorRegistry } from '../services/town/townActorRegistry.js';
 
 import { startScheduleBatch, getScheduleBatchStatus, cancelScheduleBatch } from '../services/scheduleBatch.js';
 import { assertScheduleEditable } from '../services/scheduleGenerationLock.js';
+import { getImagePromptRule } from '../services/imageModels.js';
 
 const router = Router();
 
@@ -395,7 +396,7 @@ router.post('/:characterId/peek', async (req, res) => {
     personaText = appendOathRing(personaText, characterId, ringUserName, { isFirstPerson: false, charName });
 
     // system3: image_prompt 规则作为 prompt 画质指令
-    const imageRulesText = getGlobalRule('image_prompt')?.rule_content || '';
+    const imageRulesText = getImagePromptRule('schedule')?.rule_content || '';
     const system3 = `${imageRulesText ? imageRulesText : ''}`;
 
     // event: 角色当前奇遇注入

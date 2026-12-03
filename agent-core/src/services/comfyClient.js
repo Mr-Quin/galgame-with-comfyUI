@@ -489,10 +489,10 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal } = {}) {
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, escapeParens = true } = {}) {
   signal?.throwIfAborted();
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
-  const workflow = isSavedApiPrompt ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
+  const workflow = isSavedApiPrompt || !escapeParens ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
   const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
   const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal));
   signal?.throwIfAborted();

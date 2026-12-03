@@ -22,7 +22,7 @@ import { appendWorldLanguageStyle } from './worldLanguageStyle.js';
  *   raw content 自带说话人标记：角色使用 "[名字]: 内容"，用户使用只读特殊标记；
  *   messages 每气泡一条，content 为纯文本，speaker_character_id 标记发言角色。
  */
-import { getDb, getSystemRules, getWorldSetting, getGlobalRule } from '../db/index.js';
+import { getDb, getSystemRules, getWorldSetting } from '../db/index.js';
 import { chatStream } from '../llm/llm-client.js';
 import { prepareNarrativePrompt } from './presets/narrative.js';
 import { getGodWorldContext } from './godSays/worldContext.js';
@@ -50,6 +50,7 @@ import { characterLoraActor } from './characterLoraPrompt.js';
 import { invalidateGalleryCache } from './galleryCache.js';
 import { buildGroupEmojiNote, getCharacterEmojiMap, parseGroupEmojiText, getEmojiCategories, parseEmojiText } from './emojiService.js';
 import { refreshMentionDossiers, buildMentionDossierBlock } from './groupMentionDossier.js';
+import { getImagePromptRule } from './imageModels.js';
 
 export function groupConvId(groupId) { return `group_${groupId}`; }
 
@@ -145,7 +146,7 @@ const GAME_ROUND_REQUEST = /(?:^|[，,。！!？?：:\s])(?:那|好[，,]?|现�
 const GAME_ROUND_TOPIC = /^(?:游戏进行中|(?:成语|词语|故事|歌词)?接龙|抽签|抽卡|比拼|比赛)(?:进行中)?[！!。]?$/;
 
 export function buildProtocolBlock() {
-  const imagePromptFieldGuide = (getGlobalRule('image_prompt')?.rule_content || '').trim();
+  const imagePromptFieldGuide = (getImagePromptRule('group')?.rule_content || '').trim();
   // 规范原文单独成块放在协议末尾：内联进协议行的「{}」里会被模型当成要照抄的模板，
   // 直接输出成 `{Describe the image as ...}`，既污染气泡又烧掉整轮输出预算。
   const imageRulesBlock = imagePromptFieldGuide
