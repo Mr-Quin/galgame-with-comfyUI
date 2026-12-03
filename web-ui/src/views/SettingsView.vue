@@ -1292,6 +1292,16 @@ base
           </div>
         </div>
       </Transition>
+      <div class="wf-mode-scenes wf-mode-routes">
+        <p class="wf-mode-hint">为单个用途指定工作流，所有模式下都优先生效</p>
+        <div v-for="p in routePurposeOptions" :key="p.key" class="wf-scene-row-h">
+          <span class="wf-scene-name">{{ p.label }}</span>
+          <linshe-select
+            v-model="wfRoutesDraft[p.key]" class="wf-route-select" size="sm"
+            :options="routeTargetOptions(p)" :aria-label="`${p.label}使用的工作流`"
+          />
+        </div>
+      </div>
       <template #footer>
         <div class="wf-mode-footer">
           <linshe-button variant="link" tone="danger" size="lg" touch-target :disabled="wfSaving || wfResetting" @click="showWfResetDialog = true">
@@ -1309,7 +1319,7 @@ base
     </linshe-modal>
 
     <linshe-modal v-model="showWfResetDialog" title="重置工作流" :close-disabled="wfResetting">
-      <p class="form-dialog-desc">将用内置模板覆盖现有的「制图工作流.json」和「制图工作流-pro.json」。</p>
+      <p class="form-dialog-desc">将用内置模板覆盖现有的「制图工作流.json」「制图工作流-pro.json」和「制图工作流-moss.json」。</p>
       <template #footer>
         <linshe-button variant="secondary" :disabled="wfResetting" @click="showWfResetDialog = false">取消</linshe-button>
         <linshe-button variant="danger" :loading="wfResetting" @click="resetWorkflow">重置</linshe-button>
@@ -1326,7 +1336,7 @@ import { useRouter } from 'vue-router'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, updateWorkflowRoutes, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
 import { useImageServiceStatus } from '../stores/imageService.js'
 import ImageLightbox from '../components/ImageLightbox.vue'
@@ -2418,6 +2428,7 @@ onMounted(async () => {
       workflowMode.value = data.workflow.mode || 'turbo'
       workflowCustomTemplate.value = data.workflow.customTemplate || ''
       workflowScene.value = { chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base', ...data.workflow.scene }
+      workflowRoutes.value = { ...(data.workflow.routes || {}) }
     }
     loadNovelaiProfiles(data)
     llmSetupMode.value = initialLlmSetupMode(data, readLlmSetupPreference(localStorage))
@@ -3054,7 +3065,21 @@ const sceneOptions = [
   { key: 'mailbox', label: '信箱' },
 ]
 
+// 可单独指定工作流的用途；parent 用于「跟随…」的默认项文案，与后端 imagePurposes.js 一致
+const routePurposeOptions = [
+  { key: 'chat', label: '私聊' },
+  { key: 'group', label: '群聊' },
+  { key: 'moments', label: '朋友圈' },
+  { key: 'events', label: '奇遇' },
+  { key: 'schedule', label: '日程' },
+  { key: 'mailbox', label: '信箱' },
+  { key: 'newspaper', label: '日报', parent: '朋友圈' },
+  { key: 'diary', label: '日记', parent: '朋友圈' },
+  { key: 'media', label: '媒体', parent: '朋友圈' },
+]
+
 const workflowMode = ref('turbo')
+const workflowRoutes = ref({})
 const workflowScene = ref({ chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base' })
 const workflowCustomTemplate = ref('')
 const customWorkflowList = ref([])
@@ -3077,6 +3102,19 @@ const customWorkflowOptions = computed(() =>
 const wfModeDraft = ref('turbo')
 const wfSceneDraft = ref({ chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base' })
 const wfCustomDraft = ref('')
+const wfRoutesDraft = ref({})
+
+function routeTargetOptions(purpose) {
+  const options = [
+    { value: '', label: purpose.parent ? `跟随${purpose.parent}` : '跟随模式' },
+    { value: 'turbo', label: 'turbo' },
+    { value: 'base', label: 'base' },
+    ...customWorkflowOptions.value,
+  ]
+  const current = wfRoutesDraft.value[purpose.key]
+  if (current && !options.some(o => o.value === current)) options.push({ value: current, label: `${current.replace(/\.json$/i, '')}（缺失）` })
+  return options
+}
 
 async function fetchCustomWorkflows() {
   customWorkflowLoading.value = true
@@ -3095,6 +3133,7 @@ function openWfModeDialog() {
   wfModeDraft.value = workflowMode.value
   wfSceneDraft.value = { ...workflowScene.value }
   wfCustomDraft.value = workflowCustomTemplate.value
+  wfRoutesDraft.value = Object.fromEntries(routePurposeOptions.map(p => [p.key, workflowRoutes.value[p.key] || '']))
   showWfModeDialog.value = true
   // 每次打开都重新拉取，workflow 目录新增文件后无需刷新页面
   fetchCustomWorkflows()
@@ -3110,9 +3149,14 @@ async function saveWfModeDialog() {
     const modeChanged = wfModeDraft.value !== workflowMode.value
     const sceneChanged = JSON.stringify(wfSceneDraft.value) !== JSON.stringify(workflowScene.value)
     const customChanged = wfCustomDraft.value !== workflowCustomTemplate.value
+    const routesChanged = routePurposeOptions.some(p => (wfRoutesDraft.value[p.key] || '') !== (workflowRoutes.value[p.key] || ''))
 
     if (modeChanged || customChanged) await updateWorkflowMode(wfModeDraft.value, wfCustomDraft.value)
     if (sceneChanged || modeChanged) await updateWorkflowScene({ ...wfSceneDraft.value })
+    if (routesChanged) {
+      const data = await updateWorkflowRoutes({ ...wfRoutesDraft.value })
+      workflowRoutes.value = { ...(data?.workflow?.routes || {}) }
+    }
 
     workflowMode.value = wfModeDraft.value
     workflowScene.value = { ...wfSceneDraft.value }
@@ -4164,6 +4208,8 @@ function resetTestPrompts() {
 .wf-scene-toggle {
   display: flex; gap: 4px;
 }
+.wf-mode-routes { margin-top: 12px; }
+.wf-route-select { width: 200px; max-width: 60%; }
 .wf-toggle-btn {
   padding: 3px 14px; font-size: 12px;
 }

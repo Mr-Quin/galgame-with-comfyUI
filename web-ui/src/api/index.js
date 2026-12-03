@@ -1651,6 +1651,10 @@ export async function updateWorkflowScene(scene) {
   return request(`/config/workflow-scene`, { method: 'PUT', body: { scene } })
 }
 
+export async function updateWorkflowRoutes(routes) {
+  return request(`/config/workflow-routes`, { method: 'PUT', body: { routes } })
+}
+
 // ── 信箱 ──
 
 export async function listLetters(page = 1, limit = 20) {
