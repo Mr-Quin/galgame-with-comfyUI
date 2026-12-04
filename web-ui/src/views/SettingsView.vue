@@ -137,8 +137,8 @@
             全局LoRA
             <span v-if="globalLoraCount > 0" class="float-badge active">已生效 {{ globalLoraCount }}</span>
           </linshe-button>
-          <linshe-button class="wf-action-btn wf-mode-btn" variant="secondary" aria-haspopup="dialog" @click="openWfModeDialog">
-            当前工作流：{{ currentWorkflowModeLabel }}
+          <linshe-button class="wf-action-btn wf-mode-btn" variant="secondary" aria-haspopup="dialog" @click="imageSetupCard?.openRouting()">
+            制图配置：{{ defaultImageProfileName }}
           </linshe-button>
         </div>
       </div>
@@ -784,202 +784,7 @@ type="range" min="0" :max="MOMENT_FREQ_STEPS.length - 1" step="1"
         </div>
       </div>
 
-      <!-- 生图服务连接 -->
-      <div class="card image-connection-card">
-        <h3>图片生成服务</h3>
-        <linshe-tabs
-          v-model="imageProvider"
-          :options="imageProviderOptions"
-          size="sm"
-          class="image-provider-tabs"
-          @update:model-value="onImageProviderChange"
-        />
-        <Transition name="expand" mode="out-in">
-          <div v-if="imageProvider === 'comfyui'" key="comfyui" class="image-connection-fields">
-            <p class="fd">ComfyUI 服务地址，默认 http://localhost:8188</p>
-            <linshe-input v-model="comfyUrl" class="fi" placeholder="http://localhost:8188" @input="markConnDirty" />
-            <div class="conn-switch-row">
-              <span>跳过 TLS 证书验证（仅在连接云端 HTTPS ComfyUI 失败时开启）</span>
-              <linshe-switch v-model="comfySkipTls" @change="markConnDirty" />
-            </div>
-          </div>
-          <div v-else key="novelai" class="image-connection-fields">
-            <div class="llm-profile-toolbar" role="group" aria-label="已保存的 NovelAI 配置">
-              <div v-for="profile in novelaiProfiles" :key="profile.id" class="llm-profile-item">
-                <linshe-button
-                  variant="chip"
-                  size="sm"
-                  :active="profile.id === activeNovelaiProfileId"
-                  :aria-pressed="profile.id === activeNovelaiProfileId"
-                  :title="`${profile.name} · ${profile.model || '未选择模型'}`"
-                  @click="switchNovelaiProfile(profile.id)"
-                >
-                  <span class="llm-profile-label">{{ profile.name }}</span>
-                  <span v-if="profile.id === activeNovelaiProfileId" aria-hidden="true">●</span>
-                </linshe-button>
-                <linshe-button v-if="novelaiProfiles.length > 1 && profile.id !== activeNovelaiProfileId" variant="link" tone="danger" size="sm" :aria-label="`删除配置 ${profile.name}`" :title="`删除配置 ${profile.name}`" @click="removeNovelaiProfile(profile.id)">×</linshe-button>
-              </div>
-              <linshe-button size="sm" variant="chip" @click="showAddNovelaiProfile = true">+ 新增配置</linshe-button>
-            </div>
-            <p class="novelai-model-hint">切换配置会整组替换下面的接口、模型、参数与提示词；新增配置以当前这套为底复制一份。</p>
-            <p class="fd">NovelAI 生图固定单张，使用这里设置的分辨率和参数，不跟随系统分辨率。免费标准档适用尺寸：512×512、832×1216、1216×832、1024×1024，步数上限为 28。</p>
-            <label class="novelai-setting-label" for="novelai-protocol">连接方式</label>
-            <linshe-select id="novelai-protocol" v-model="novelaiApiFormat" aria-label="NovelAI 连接方式" :options="novelaiApiFormatOptions" @update:model-value="changeNovelaiFormat" />
-            <div class="novelai-api-mode-row">
-              <linshe-input
-                id="novelai-url"
-                :model-value="novelaiApiFormat === 'official' ? 'https://image.novelai.net' : novelaiUrl"
-                :disabled="novelaiApiFormat === 'official'"
-                class="novelai-api-url"
-                placeholder="接口地址（支持域名、版本路径或完整生图地址）"
-                aria-label="NovelAI 接口地址"
-                @update:model-value="novelaiUrl = $event; markConnDirty()"
-              />
-            </div>
-            <Transition name="novelai-hint" mode="out-in">
-              <p :key="novelaiApiFormat" class="novelai-model-hint">{{ novelaiApiFormat === 'relay' ? 'OpenAI 兼容中转使用 /v1/images/generations。' : novelaiApiFormat === 'native' ? '原生中转使用 /ai/generate-image，请填写该站点发放的 Key。' : '官方直连使用 NovelAI 账户设置中的 Persistent API Token。' }}保存后生效。</p>
-            </Transition>
-            <div class="novelai-proxy-heading">
-              <linshe-button variant="link" size="sm" :aria-expanded="novelaiProxyOpen" aria-controls="novelai-proxy-body" @click="novelaiProxyOpen = !novelaiProxyOpen">
-                网络代理
-                <svg class="llm-advanced-chevron" :class="{ open: novelaiProxyOpen }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-              </linshe-button>
-            </div>
-            <CollapseTransition :show="novelaiProxyOpen">
-              <div id="novelai-proxy-body">
-                <label class="novelai-setting-label" for="novelai-proxy">代理地址（可选）</label>
-                <linshe-input id="novelai-proxy" v-model="novelaiProxyUrl" placeholder="例如 http://127.0.0.1:7890" @input="markConnDirty" />
-                <p class="novelai-model-hint">代理须能从运行邻舍后端的电脑访问；留空读取后端 HTTP_PROXY / HTTPS_PROXY / NO_PROXY，未设置则直连。支持 HTTP/HTTPS 代理。</p>
-              </div>
-            </CollapseTransition>
-            <div class="novelai-model-row">
-              <linshe-select v-model="novelaiModel" class="novelai-model-select" :options="novelaiModels" searchable allow-free-input placeholder="选择或输入绘图模型" @update:model-value="markConnDirty" />
-              <linshe-button variant="secondary" size="md" :loading="novelaiModelsLoading" @click="fetchNovelaiModels">{{ novelaiApiFormat === 'relay' ? '获取模型' : '验证连接' }}</linshe-button>
-            </div>
-            <p class="novelai-model-hint">{{ novelaiApiFormat === 'relay' ? '模型列表可能不对外开放；获取失败时可手动填写模型，再用画风测试验证生图。' : '显示内置绘图模型，也可手动输入；连接验证检查订阅鉴权，实际可用模型取决于账户或中转站。' }}</p>
-            <label class="novelai-setting-label" for="novelai-quality-prompt">质量提示词</label>
-            <linshe-input
-              id="novelai-quality-prompt"
-              v-model="novelaiQualityPrompt"
-              class="novelai-quality-prompt"
-              placeholder="masterpiece, best quality, score_9, score_8, highres, absurdres, year 2025"
-              @input="markConnDirty"
-            />
-            <label class="novelai-setting-label" for="novelai-artist">画师串</label>
-            <linshe-input
-              id="novelai-artist"
-              v-model="novelaiArtist"
-              placeholder="例如：@ebora"
-              @input="markConnDirty"
-            />
-            <label class="novelai-setting-label" for="novelai-negative-prompt">反向提示词</label>
-            <linshe-input
-              id="novelai-negative-prompt"
-              v-model="novelaiNegativePrompt"
-              placeholder="输入希望避免出现的内容，留空表示不额外限制"
-              @input="markConnDirty"
-            />
-            <div class="novelai-resolution-field">
-              <div class="fpresets-head">
-                <span class="resolution-title">分辨率</span>
-                <span class="resolution-hint">输入宽高，或选用预设</span>
-              </div>
-              <div class="fr novelai-dimensions-row">
-                <div class="fh"><label class="fl" for="novelai-width">宽度</label><linshe-input id="novelai-width" v-model.number="novelaiWidth" type="number" min="64" max="4096" step="64" @input="onNovelaiDimensionInput('width', $event)" /></div>
-                <div class="fh"><label class="fl" for="novelai-height">高度</label><linshe-input id="novelai-height" v-model.number="novelaiHeight" type="number" min="64" max="4096" step="64" @input="onNovelaiDimensionInput('height', $event)" /></div>
-              </div>
-              <div class="fpresets novelai-resolution-presets">
-                <span class="pl">预设：</span>
-                <linshe-button v-for="preset in novelaiResolutionPresets" :key="preset.label" class="pbtn" variant="chip" :active="novelaiWidth === preset.width && novelaiHeight === preset.height" @click="applyNovelaiResolutionPreset(preset)">{{ preset.label }}</linshe-button>
-              </div>
-            </div>
-            <div class="novelai-param-row">
-              <div class="novelai-param-field">
-                <label class="fl" for="novelai-sampler">采样器</label>
-                <linshe-select id="novelai-sampler" v-model="novelaiSampler" :options="novelaiSamplerOptions" @update:model-value="markConnDirty" />
-              </div>
-              <div class="novelai-param-field">
-                <label class="fl" for="novelai-noise-schedule">噪声调度</label>
-                <linshe-select id="novelai-noise-schedule" v-model="novelaiNoiseSchedule" :options="novelaiNoiseScheduleOptions" @update:model-value="markConnDirty" />
-              </div>
-            </div>
-            <div class="novelai-steps-field">
-              <div class="novelai-slider-heading">
-                <label class="fl" for="novelai-steps">步数（1–50）</label>
-                <span>{{ novelaiSteps }}</span>
-              </div>
-              <linshe-slider id="novelai-steps" v-model="novelaiSteps" :min="1" :max="50" :step="1" aria-label="NovelAI 步数" @update:model-value="markConnDirty" />
-            </div>
-            <div class="novelai-steps-field">
-              <div class="novelai-slider-heading">
-                <label class="fl" for="novelai-guidance">引导强度</label>
-                <span>{{ Number(novelaiGuidance).toFixed(1) }}</span>
-              </div>
-              <linshe-slider id="novelai-guidance" v-model="novelaiGuidance" :min="0" :max="10" :step="0.1" aria-label="NovelAI 引导强度" @update:model-value="markConnDirty" />
-            </div>
-            <label class="novelai-setting-label" for="novelai-api-key">NovelAI API Key（按当前接口格式发送）</label>
-            <linshe-input
-              id="novelai-api-key"
-              v-model="novelaiApiKey"
-              class="fi"
-              type="password"
-              autocomplete="new-password"
-              :placeholder="novelaiApiKeySaved ? '已保存，留空保持不变' : '输入 NovelAI API Key'"
-              @input="onNovelaiKeyInput"
-            />
-            <div class="conn-key-hint">
-              <span v-if="novelaiApiKeySaved && !novelaiApiKeyCleared">API Key 已保存；留空会继续使用已保存的密钥。</span>
-              <span v-else>填写对应接口使用的 API Key，保存后可测试连接。</span>
-              <linshe-button
-                v-if="novelaiApiKeySaved && !novelaiApiKey && !novelaiApiKeyCleared"
-                variant="link"
-                size="sm"
-                @click="clearNovelaiKey"
-              >
-清除密钥
-</linshe-button>
-            </div>
-          </div>
-        </Transition>
-        <div class="sr">
-          <span :class="['sd', health?.connected ? 'on' : 'off']"></span>
-          <span>{{ health?.connected ? '已连接' : health?.connected === false ? '未连接' : '尚未验证' }}</span>
-          <span v-if="health?.provider === 'novelai' && health?.modelAvailable === false" class="conn-health-hint">当前模型未在服务端模型列表中</span>
-          <span v-else-if="health?.error || health?.message" class="conn-health-hint">{{ health.error || health.message }}</span>
-        </div>
-        <div class="sa" style="margin-top:12px">
-          <linshe-button variant="primary" :disabled="!connDirty" @click="saveComfyUrl">保存</linshe-button>
-          <span v-if="connSaved" class="smsg">已保存</span>
-          <linshe-button variant="secondary" @click="checkHealth">测试连接</linshe-button>
-        </div>
-        <div v-if="imageProvider === 'novelai'" class="sa novelai-relay-entry-row">
-          <div
-            role="button"
-            tabindex="0"
-            class="relay-intro-btn relay-intro-footer"
-            @click="showNovelaiRelayModal = true"
-            @keydown.enter.prevent="showNovelaiRelayModal = true"
-            @keydown.space.prevent="showNovelaiRelayModal = true"
-          >
-推荐中转站
-</div>
-        </div>
-
-        <linshe-modal v-model="showAddNovelaiProfile" title="新增 NovelAI 配置">
-          <p class="llm-help-copy">会以当前生效的这套配置为底复制一份（含接口、模型、参数、提示词与 API Key），之后可分别修改，保存后互不影响。</p>
-          <linshe-input
-            v-model="newNovelaiProfileName"
-            placeholder="输入配置名称，如：官方直连、中转 A"
-            aria-label="NovelAI 配置名称"
-            @keyup.enter="addNovelaiProfileDraft"
-            ref="newNovelaiProfileInput"
-          />
-          <template #footer>
-            <linshe-button variant="secondary" @click="showAddNovelaiProfile = false">取消</linshe-button>
-            <linshe-button variant="primary" :disabled="!newNovelaiProfileName.trim() || novelaiProfileBusy" :loading="novelaiProfileBusy" @click="addNovelaiProfileDraft">确定</linshe-button>
-          </template>
-        </linshe-modal>
-      </div>
+      <ImageSetupCard ref="imageSetupCard" @changed="applyImageSetup" @show-relay="showNovelaiRelayModal = true" @reset-workflows="showWfResetDialog = true" />
 
       <!-- 聊天记忆 -->
       <div class="card memory-settings-card">
@@ -1214,110 +1019,6 @@ type="range" min="0" :max="MOMENT_FREQ_STEPS.length - 1" step="1"
       </template>
     </linshe-modal>
 
-    <!-- 工作流模式弹窗 -->
-    <linshe-modal v-model="showWfModeDialog" title="工作流模式" wide :close-disabled="wfSaving || wfResetting">
-      <div class="wf-mode-options">
-        <div
-v-for="m in workflowModeOptions" :key="m.value"
-          role="button"
-          tabindex="0"
-          :class="['wf-mode-option', { active: wfModeDraft === m.value }]"
-          @click="wfModeDraft = m.value"
-          @keydown.enter.prevent="wfModeDraft = m.value"
-          @keydown.space.prevent="wfModeDraft = m.value"
->
-          <span class="wf-mo-title">{{ m.label }}</span>
-          <span class="wf-mo-desc" v-html="m.desc"></span>
-        </div>
-      </div>
-      <Transition name="expand">
-        <div v-if="wfModeDraft === 'custom'" class="wf-mode-custom">
-          <p class="wf-mode-hint">从 workflow 目录中选择工作流，所有生图场景统一使用</p>
-          <linshe-select
-v-model="wfCustomDraft" :options="customWorkflowOptions"
-            :disabled="customWorkflowLoading" placeholder="请选择自定义工作流"
-/>
-          <p v-if="!customWorkflowLoading && customWorkflowOptions.length === 0" class="wf-mode-custom-empty">
-            未找到可选工作流，请把 .json 文件放入 workflow 目录
-          </p>
-          <div class="wf-inject-note">
-            <div class="wf-inject-title">生图时会自动往这些节点注入内容</div>
-            <ul class="wf-inject-list">
-              <li v-for="row in workflowInjectRows" :key="row.node" class="wf-inject-row">
-                <span class="wf-inject-node">{{ row.node }}</span>
-                <span class="wf-inject-type">{{ row.type }}</span>
-                <span class="wf-inject-desc">{{ row.desc }}</span>
-              </li>
-            </ul>
-            <p class="wf-inject-tip">按节点标题匹配：工作流里节点标题与上表一致才会写入，其余节点保持原样。全局 LoRA 与角色 LoRA 不受标题限制，会自动串入 LoraLoaderModelOnly 节点链；KSampler 的 seed 为 randomize 时会自动随机。</p>
-          </div>
-        </div>
-      </Transition>
-      <div v-if="wfModeDraft !== 'custom'" class="wf-mode-downloads">
-        <p class="wf-mode-dl-hint">邻舍需要Anima base或者turbo中的至少一个，如需额外下载：</p>
-        <div class="wf-dl-item">
-          <span class="wf-dl-label">Anima-turbo：</span>
-          <a href="https://civitai.com/api/download/models/3108589?fileId=2988553" target="_blank" rel="noopener">Civitai 下载</a>
-          <span class="wf-dl-sep">|</span>
-          <a href="https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE" target="_blank" rel="noopener">网盘下载</a>
-        </div>
-        <div class="wf-dl-item">
-          <span class="wf-dl-label">Anima-base：</span>
-          <a href="https://civitai.com/api/download/models/2945208?fileId=2824391" target="_blank" rel="noopener">Civitai 下载</a>
-          <span class="wf-dl-sep">|</span>
-          <a href="https://pan.quark.cn/s/8ee40c22ccc6?pwd=SWwE" target="_blank" rel="noopener">网盘下载</a>
-        </div>
-      </div>
-      <Transition name="expand">
-        <div v-if="wfModeDraft === 'hybrid'" class="wf-mode-scenes">
-          <p class="wf-mode-hint">hybrid 模式下可为不同场景分配不同工作流，默认生图用 turbo</p>
-          <div v-for="s in sceneOptions" :key="s.key" class="wf-scene-row-h">
-            <span class="wf-scene-name">{{ s.label }}</span>
-            <div class="wf-scene-toggle">
-              <linshe-button
-class="wf-toggle-btn" variant="chip" size="sm"
-                :active="wfSceneDraft[s.key] === 'turbo'"
-                @click="wfSceneDraft[s.key] = 'turbo'"
->
-turbo
-</linshe-button>
-              <linshe-button
-class="wf-toggle-btn" variant="chip" size="sm"
-                :active="wfSceneDraft[s.key] === 'base'"
-                @click="wfSceneDraft[s.key] = 'base'"
->
-base
-</linshe-button>
-            </div>
-          </div>
-        </div>
-      </Transition>
-      <div class="wf-mode-scenes wf-mode-routes">
-        <p class="wf-mode-hint">为单个用途指定工作流，所有模式下都优先生效</p>
-        <div v-for="p in routePurposeOptions" :key="p.key" class="wf-scene-row-h">
-          <span class="wf-scene-name">{{ p.label }}</span>
-          <linshe-select
-            v-model="wfRoutesDraft[p.key]" class="wf-route-select" size="sm"
-            :options="routeTargetOptions(p)" :aria-label="`${p.label}使用的工作流`"
-          />
-        </div>
-      </div>
-      <template #footer>
-        <div class="wf-mode-footer">
-          <linshe-button variant="link" tone="danger" size="lg" touch-target :disabled="wfSaving || wfResetting" @click="showWfResetDialog = true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7" /><polyline points="3 4 3 9 8 9" />
-            </svg>
-            <strong>重置工作流</strong>
-          </linshe-button>
-          <div class="wf-mode-footer-actions">
-            <linshe-button variant="secondary" :disabled="wfSaving || wfResetting" @click="showWfModeDialog = false">取消</linshe-button>
-            <linshe-button variant="primary" :loading="wfSaving" :disabled="wfResetting" @click="saveWfModeDialog">保存</linshe-button>
-          </div>
-        </div>
-      </template>
-    </linshe-modal>
-
     <linshe-modal v-model="showWfResetDialog" title="重置工作流" :close-disabled="wfResetting">
       <p class="form-dialog-desc">将用内置模板覆盖现有的「制图工作流.json」「制图工作流-pro.json」和「制图工作流-moss.json」。</p>
       <template #footer>
@@ -1336,9 +1037,9 @@ import { useRouter } from 'vue-router'
 import DeepseekSetup from '../components/DeepseekSetup.vue'
 import LlmRoutingModal from '../components/LlmRoutingModal.vue'
 import { canUseDeepseekSetup, initialLlmSetupMode, readLlmSetupPreference, writeLlmSetupPreference } from '../utils/llmSetup.js'
-import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, imageProviderHealth, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getWorkflows, updateWorkflowMode, updateWorkflowScene, updateWorkflowRoutes, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, getNovelaiProfiles, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile } from '../api/index.js'
+import { getConfig, updateComfyConfig, updateLlmConfig, testLlmConnection, setLlmFreeEgg, fetchLlmModels, fetchLlmApiKey, updateFeatureFlag, testStyle, testHires, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateDisturbMode, updateDisturbSettings, updateWeatherCity, getArtistFavorites, addArtistFavorite, deleteArtistFavorite, listCharacters, restoreWorkflow, getLlmProfiles, addLlmProfile, deleteLlmProfile, getLlmProfileConfig, getLlmRouting, saveImageConnection } from '../api/index.js'
 import { useSettingsStore } from '../stores/settings.js'
-import { useImageServiceStatus } from '../stores/imageService.js'
+import ImageSetupCard from '../components/imageSetup/ImageSetupCard.vue'
 import ImageLightbox from '../components/ImageLightbox.vue'
 import LinsheModal from '../components/ui/LinsheModal.vue'
 import BeforeAfterSlider from '../components/BeforeAfterSlider.vue'
@@ -1430,85 +1131,16 @@ const activeFields = computed(() => {
   if (comfyTab.value === 'event') return { artist: 'eventArtist', width: 'eventWidth', height: 'eventHeight' }
   return { artist: 'artist', width: 'width', height: 'height' }
 })
-const comfyUrl = ref('')
-const comfySkipTls = ref(false)
 const imageProvider = ref('comfyui')
-const imageProviderOptions = [
-  { value: 'comfyui', label: 'ComfyUI' },
-  { value: 'novelai', label: 'NovelAI' },
-]
-const novelaiUrl = ref('')
-const novelaiApiFormat = ref('relay')
-const novelaiProxyUrl = ref('')
-const novelaiProxyOpen = ref(false)
-const novelaiApiFormatOptions = [
-  { value: 'official', label: 'NovelAI 官方' },
-  { value: 'native', label: 'NovelAI 原生协议中转' },
-  { value: 'relay', label: 'OpenAI 兼容中转' },
-]
-const novelaiBuiltinModels = ['nai-diffusion-5-full', 'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated', 'nai-diffusion-4-full', 'nai-diffusion-4-curated-preview', 'nai-diffusion-3', 'nai-diffusion-furry-3'].map(value => ({ value, label: value }))
-function changeNovelaiFormat() {
-  novelaiModels.value = novelaiApiFormat.value === 'relay' ? [] : novelaiBuiltinModels
-  markConnDirty()
+const imageSetupCard = ref(null)
+const defaultImageProfileName = ref('')
+function applyImageSetup(setup) {
+  if (!setup) return
+  const profile = setup.profiles?.find(p => p.id === setup.bindings?.default)
+  defaultImageProfileName.value = profile?.name || ''
+  imageProvider.value = profile?.kind === 'novelai' ? 'novelai' : 'comfyui'
+  settingsStore.setImageProvider(imageProvider.value)
 }
-const novelaiModel = ref('nai-diffusion-4-5-full')
-const novelaiArtist = ref('@ebora')
-const novelaiModels = ref([])
-const novelaiWidth = ref(1216)
-const novelaiHeight = ref(832)
-const novelaiResolutionPresets = [
-  { label: '512×512', width: 512, height: 512 },
-  { label: '832×1216', width: 832, height: 1216 },
-  { label: '1216×832', width: 1216, height: 832 },
-  { label: '1024×1024', width: 1024, height: 1024 },
-  { label: '1024×1536', width: 1024, height: 1536 },
-  { label: '1536×1024', width: 1536, height: 1024 },
-]
-const novelaiSteps = ref(28)
-const novelaiSampler = ref('k_euler_ancestral')
-const novelaiSamplerOptions = [
-  { value: 'k_euler', label: 'Euler' },
-  { value: 'k_euler_ancestral', label: 'Euler Ancestral' },
-  { value: 'k_dpm_2', label: 'DPM 2' },
-  { value: 'k_dpm_2_ancestral', label: 'DPM 2 Ancestral' },
-  { value: 'k_dpmpp_2m', label: 'DPM++ 2M' },
-  { value: 'k_dpmpp_2m_sde', label: 'DPM++ 2M SDE' },
-  { value: 'k_dpmpp_2s_ancestral', label: 'DPM++ 2S Ancestral' },
-  { value: 'k_dpmpp_sde', label: 'DPM++ SDE' },
-  { value: 'ddim', label: 'DDIM' },
-  { value: 'ddim_v3', label: 'DDIM V3' },
-]
-const novelaiNoiseSchedule = ref('karras')
-const novelaiNoiseScheduleOptions = [
-  { value: 'native', label: 'Native' },
-  { value: 'karras', label: 'Karras' },
-  { value: 'exponential', label: 'Exponential' },
-  { value: 'polyexponential', label: 'Polyexponential' },
-]
-const novelaiGuidance = ref(5)
-const novelaiQualityPrompt = ref('masterpiece, best quality, score_9, score_8, highres, absurdres, year 2025')
-const novelaiDefaultNegativePrompt = 'lowres, bad_anatomy, bad_hands, text, error, missing_fingers, extra_digit, fewer_digits, cropped, worst_quality, low_quality, normal_quality, jpeg_artifacts, signature, watermark, username, blurry, bad_feet, fused_fingers, too_many_fingers, long_neck, cross-eyed, mutated_hands, polar_lowres, bad_body, bad_proportions, gross_proportions, text, error, missing_fingers, missing_arms, missing_legs, extra_digit, extra_arms, extra_leg, extra_foot'
-const novelaiNegativePrompt = ref(novelaiDefaultNegativePrompt)
-const novelaiModelsLoading = ref(false)
-const novelaiApiKey = ref('')
-const novelaiApiKeySaved = ref(false)
-const novelaiApiKeyCleared = ref(false)
-// NovelAI 多套配置：与 LLM 配置胶囊同一套交互（切换 / 新增快照 / 删除）
-const novelaiProfiles = ref([])
-const activeNovelaiProfileId = ref('')
-const showAddNovelaiProfile = ref(false)
-const newNovelaiProfileName = ref('')
-const novelaiProfileBusy = ref(false)
-const newNovelaiProfileInput = ref(null)
-watch(() => showAddNovelaiProfile.value, async (visible) => {
-  if (visible) {
-    newNovelaiProfileName.value = ''
-    await nextTick()
-    newNovelaiProfileInput.value?.focus?.()
-  }
-})
-const connDirty = ref(false)
-const connSaved = ref(false)
 const features = reactive({ memory: false, serializeBackgroundLLM: false, backgroundLLMMaxConcurrency: 3, mergeMessages: false, weather: true })
 const savingNarration = ref(false)
 const eventFreqSlider = ref(1)
@@ -1606,13 +1238,6 @@ const disturbDialog = reactive({
 })
 const dirty = ref(false)
 const saved = ref(false)
-const manualHealth = ref(null)
-const imageService = useImageServiceStatus()
-const health = computed(() => {
-  if (manualHealth.value) return manualHealth.value
-  if (connDirty.value || imageProvider.value !== imageService.provider) return null
-  return { connected: imageService.connected, message: imageService.message }
-})
 
 const presets = [
   { label: '768×512', width: 768, height: 512 },
@@ -1948,16 +1573,12 @@ async function applyNovelaiRelayConfig() {
   if (novelaiRelayConfigBusy.value) return
   novelaiRelayConfigBusy.value = true
   try {
-    const url = 'https://nai.rinko.ai'
-    const result = await updateComfyConfig({ novelaiUrl: url, novelaiApiFormat: 'relay' })
-    novelaiApiFormat.value = 'relay'
-    novelaiModels.value = []
-    novelaiUrl.value = result.novelaiUrl || url
-    manualHealth.value = null
-    connSaved.value = true
-    setTimeout(() => { connSaved.value = false }, 2000)
+    const result = await saveImageConnection({ kind: 'novelai', name: 'NAI.Rinko', apiFormat: 'relay', url: 'https://nai.rinko.ai' })
     showNovelaiRelayModal.value = false
-    toastFn?.('已配置 NAI.Rinko 接口地址；请填写 API Key 后测试连接', 'success')
+    imageSetupCard.value?.reload()
+    const connection = result.setup.connections.find(c => c.id === result.id)
+    if (connection) imageSetupCard.value?.editConnection(connection)
+    toastFn?.('已添加 NAI.Rinko 连接；请填写 API Key 后测试连接', 'success')
   } catch (err) {
     toastFn?.('快速配置失败: ' + (err.message || '未知错误'), 'error')
   } finally {
@@ -2399,10 +2020,7 @@ onMounted(async () => {
     hiresArtist.value = data.comfy.hiresArtist ?? ''
     qualityPrompt.value = data.comfy.qualityPrompt ?? ''
     negativePrompt.value = data.comfy.negativePrompt ?? ''
-    comfyUrl.value = data.comfy.url || 'http://localhost:8188'
-    comfySkipTls.value = data.comfy.tlsVerify === false
-    imageProvider.value = data.comfy.imageProvider === 'novelai' ? 'novelai' : 'comfyui'
-    applyNovelaiConfig(data.comfy)
+    applyImageSetup(data.imageSetup)
     settingsStore.setComfySize(data.comfy.width, data.comfy.height)
     settingsStore.privateChatNarration ??= data.features?.privateChatNarration ?? false
     Object.assign(features, data.features)
@@ -2424,13 +2042,6 @@ onMounted(async () => {
     llmRouting.value = data.llmRouting || await getLlmRouting()
     freeEgg.value = data.llm?.freeEgg === true
     showLlmProfile(activeLlmProfileId.value, data.llm)
-    if (data.workflow) {
-      workflowMode.value = data.workflow.mode || 'turbo'
-      workflowCustomTemplate.value = data.workflow.customTemplate || ''
-      workflowScene.value = { chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base', ...data.workflow.scene }
-      workflowRoutes.value = { ...(data.workflow.routes || {}) }
-    }
-    loadNovelaiProfiles(data)
     llmSetupMode.value = initialLlmSetupMode(data, readLlmSetupPreference(localStorage))
     llmCardFirst.value = llmSetupMode.value === 'guided' || !data.llm.hasApiKey
   } catch {
@@ -2440,134 +2051,6 @@ onMounted(async () => {
 })
 
 function markDirty() { dirty.value = true; saved.value = false }
-function markConnDirty() { connDirty.value = true; connSaved.value = false; manualHealth.value = null }
-async function onImageProviderChange(provider) {
-  manualHealth.value = null
-  try {
-    const result = await updateComfyConfig({ imageProvider: provider })
-    settingsStore.setImageProvider(result.imageProvider)
-    connSaved.value = true
-    setTimeout(() => { connSaved.value = false }, 2000)
-  } catch (err) {
-    imageProvider.value = settingsStore.imageProvider
-    toastFn?.(err.message || '切换生图服务失败', 'error')
-  }
-}
-function applyNovelaiResolutionPreset(preset) {
-  novelaiWidth.value = preset.width
-  novelaiHeight.value = preset.height
-  markConnDirty()
-}
-function onNovelaiDimensionInput(axis, event) {
-  const value = Number(event?.target?.value)
-  if (axis === 'width') novelaiWidth.value = value
-  else novelaiHeight.value = value
-  markConnDirty()
-}
-function onNovelaiKeyInput() {
-  novelaiApiKeyCleared.value = false
-  markConnDirty()
-}
-function clearNovelaiKey() {
-  novelaiApiKeyCleared.value = true
-  markConnDirty()
-}
-
-/** 把后端返回的 NovelAI 生效配置铺回表单（切换配置 / 删除激活配置后复用） */
-function applyNovelaiConfig(data) {
-  if (!data) return
-  novelaiApiFormat.value = data.novelaiApiFormat || 'relay'
-  novelaiProxyUrl.value = data.novelaiProxyUrl || ''
-  novelaiModels.value = novelaiApiFormat.value === 'relay' ? [] : novelaiBuiltinModels
-  novelaiUrl.value = data.novelaiUrl ?? ''
-  novelaiModel.value = data.novelaiModel || 'nai-diffusion-4-5-full'
-  novelaiArtist.value = data.novelaiArtist ?? '@ebora'
-  novelaiWidth.value = data.novelaiWidth || 1216
-  novelaiHeight.value = data.novelaiHeight || 832
-  novelaiSteps.value = data.novelaiSteps || 28
-  novelaiSampler.value = data.novelaiSampler || 'k_euler_ancestral'
-  novelaiNoiseSchedule.value = data.novelaiNoiseSchedule || 'karras'
-  novelaiGuidance.value = data.novelaiGuidance ?? 5
-  novelaiQualityPrompt.value = data.novelaiQualityPrompt ?? 'masterpiece, best quality, score_9, score_8, highres, absurdres, year 2025'
-  novelaiNegativePrompt.value = data.novelaiNegativePrompt ?? novelaiDefaultNegativePrompt
-  novelaiApiKeySaved.value = data.novelaiApiKeySet === true
-  novelaiApiKey.value = ''
-  novelaiApiKeyCleared.value = false
-  connDirty.value = false
-  connSaved.value = false
-  manualHealth.value = null
-}
-
-async function loadNovelaiProfiles(data) {
-  if (data) {
-    novelaiProfiles.value = data.novelaiProfiles || []
-    activeNovelaiProfileId.value = data.activeNovelaiProfileId || ''
-  } else {
-    const res = await getNovelaiProfiles()
-    novelaiProfiles.value = res.profiles || []
-    activeNovelaiProfileId.value = res.activeProfileId || ''
-  }
-}
-
-async function switchNovelaiProfile(id) {
-  if (id === activeNovelaiProfileId.value) return
-  try {
-    const result = await activateNovelaiProfile(id)
-    if (!result.ok) return
-    novelaiProfiles.value = result.profiles || []
-    activeNovelaiProfileId.value = result.activeProfileId || ''
-    applyNovelaiConfig(result)
-    const name = novelaiProfiles.value.find(p => p.id === activeNovelaiProfileId.value)?.name || ''
-    toastFn?.(name ? `已切换到配置「${name}」` : '已切换 NovelAI 配置', 'success')
-  } catch (err) {
-    console.error('[novelai] switch profile failed:', err)
-    toastFn?.(err.message || '切换 NovelAI 配置失败', 'error')
-  }
-}
-
-async function addNovelaiProfileDraft() {
-  const name = newNovelaiProfileName.value.trim()
-  if (!name || novelaiProfileBusy.value) return
-  novelaiProfileBusy.value = true
-  try {
-    const result = await addNovelaiProfile(name)
-    novelaiProfiles.value = result.profiles || []
-    activeNovelaiProfileId.value = result.activeProfileId || novelaiProfiles.value[0]?.id || ''
-    showAddNovelaiProfile.value = false
-    newNovelaiProfileName.value = ''
-    toastFn?.(`已复制当前配置为「${name}」，改完保存后可用上方胶囊切换`, 'success')
-  } catch (err) {
-    console.error('[novelai] add profile failed:', err)
-    toastFn?.(err.message || '新增配置失败', 'error')
-  } finally {
-    novelaiProfileBusy.value = false
-  }
-}
-
-async function removeNovelaiProfile(id) {
-  if (novelaiProfiles.value.length <= 1) return
-  const name = novelaiProfiles.value.find(p => p.id === id)?.name || '该配置'
-  const title = `删除「${name}」`
-  const body = '将删除该配置快照，当前正在使用的配置不受影响，此操作不可撤销'
-  if (!confirmFn) {
-    if (!window.confirm(`${title}\n\n${body}`)) return
-  } else {
-    const ok = await confirmFn({ title, message: body, danger: true, okText: '删除' })
-    if (!ok) return
-  }
-  try {
-    const result = await deleteNovelaiProfile(id)
-    if (!result.ok) return
-    novelaiProfiles.value = result.profiles || []
-    activeNovelaiProfileId.value = result.activeProfileId || ''
-    applyNovelaiConfig(result)
-    toastFn?.(`已删除配置「${name}」`, 'success')
-  } catch (err) {
-    console.error('[novelai] delete profile failed:', err)
-    toastFn?.(err.message || '删除配置失败', 'error')
-  }
-}
-
 async function saveComfy() {
   await updateComfyConfig({
     artist: form.value.artist, width: form.value.width, height: form.value.height,
@@ -2646,94 +2129,6 @@ async function saveNegativePrompt() {
     toastFn(e.message || '保存失败', 'error')
   } finally {
     negativeSaving.value = false
-  }
-}
-
-async function saveComfyUrl() {
-  try {
-    if (imageProvider.value === 'novelai' && (!Number.isInteger(Number(novelaiWidth.value)) || !Number.isInteger(Number(novelaiHeight.value))
-      || Number(novelaiWidth.value) < 64 || Number(novelaiHeight.value) < 64
-      || Number(novelaiWidth.value) > 4096 || Number(novelaiHeight.value) > 4096)) {
-      toastFn?.('NovelAI 分辨率需为 64–4096 之间的整数像素', 'error')
-      return
-    }
-    const hasNovelaiKey = Boolean(novelaiApiKey.value.trim() || (novelaiApiKeySaved.value && !novelaiApiKeyCleared.value))
-    if (imageProvider.value === 'novelai' && !hasNovelaiKey) {
-      toastFn?.('切换到 NovelAI 前，请先填写 API Key', 'error')
-      return
-    }
-    const payload = {
-      imageProvider: imageProvider.value,
-      novelaiApiFormat: novelaiApiFormat.value,
-      novelaiProxyUrl: novelaiProxyUrl.value.trim(),
-      novelaiUrl: novelaiUrl.value.trim().replace(/\/+$/, ''),
-      novelaiModel: novelaiModel.value,
-      novelaiArtist: novelaiArtist.value,
-      novelaiWidth: Number(novelaiWidth.value),
-      novelaiHeight: Number(novelaiHeight.value),
-      novelaiSteps: Math.min(50, Math.max(1, Number(novelaiSteps.value) || 28)),
-      novelaiSampler: novelaiSampler.value,
-      novelaiNoiseSchedule: novelaiNoiseSchedule.value,
-      novelaiGuidance: Number(novelaiGuidance.value),
-      novelaiQualityPrompt: novelaiQualityPrompt.value,
-      novelaiNegativePrompt: novelaiNegativePrompt.value,
-    }
-    if (imageProvider.value === 'comfyui') {
-      payload.url = comfyUrl.value.trim().replace(/\/+$/, '')
-      payload.tlsVerify = !comfySkipTls.value
-    }
-    if (novelaiApiKey.value.trim()) payload.novelaiApiKey = novelaiApiKey.value.trim()
-    if (novelaiApiKeyCleared.value) payload.clearNovelaiApiKey = true
-    const result = await updateComfyConfig(payload)
-    settingsStore.setImageProvider(result.imageProvider)
-    novelaiApiKeySaved.value = result.novelaiApiKeySet === true
-    novelaiApiKey.value = ''
-    novelaiApiKeyCleared.value = false
-    connDirty.value = false; connSaved.value = true
-    setTimeout(() => connSaved.value = false, 2000)
-    // 保存会同步进当前激活的配置快照，刷新胶囊上的密钥/模型状态
-    if (imageProvider.value === 'novelai') await loadNovelaiProfiles()
-  } catch (err) {
-    toastFn?.(err.message || '生图连接设置保存失败', 'error')
-  }
-}
-
-async function checkHealth() {
-  const result = await imageProviderHealth({
-    provider: imageProvider.value,
-    apiFormat: novelaiApiFormat.value,
-    proxyUrl: novelaiProxyUrl.value.trim(),
-    url: imageProvider.value === 'novelai' ? novelaiUrl.value : comfyUrl.value,
-    model: novelaiModel.value,
-    ...(novelaiApiKey.value.trim() || novelaiApiKeyCleared.value ? { apiKey: novelaiApiKey.value.trim() } : {}),
-  })
-  manualHealth.value = result
-  if (result.provider === 'novelai') {
-    novelaiModels.value = result.models?.length
-      ? result.models.map(model => ({ value: model, label: model }))
-      : novelaiApiFormat.value === 'relay' ? [] : novelaiBuiltinModels
-  }
-}
-
-async function fetchNovelaiModels() {
-  novelaiModelsLoading.value = true
-  try {
-    const result = await imageProviderHealth({
-      provider: 'novelai',
-      apiFormat: novelaiApiFormat.value,
-      proxyUrl: novelaiProxyUrl.value.trim(),
-      url: novelaiUrl.value,
-      model: novelaiModel.value,
-      ...(novelaiApiKey.value.trim() || novelaiApiKeyCleared.value ? { apiKey: novelaiApiKey.value.trim() } : {}),
-    })
-    manualHealth.value = result
-    novelaiModels.value = result.models?.length
-      ? result.models.map(model => ({ value: model, label: model }))
-      : novelaiApiFormat.value === 'relay' ? [] : novelaiBuiltinModels
-    if (result.connected) toastFn?.(result.modelSource === 'builtin' ? '鉴权成功，可选择内置绘图模型或手动输入' : `已获取 ${result.models?.length || 0} 个模型`, 'success')
-    else toastFn?.(result.error || '获取模型列表失败', result.connected === null ? 'info' : 'error')
-  } finally {
-    novelaiModelsLoading.value = false
   }
 }
 
@@ -3031,139 +2426,8 @@ const hiresError = ref('')
 const hiresCompare = ref(null)
 
 // ── 工作流 ──
-const BASE_WORKFLOW_MODE_OPTIONS = [
-  { value: 'turbo', label: 'turbo', desc: '只用 Anima_turbo 模型，<span class="wf-mo-highlight">速度提升300%+</span>，但代价是构图能力下降，画师串影响略微下降' },
-  { value: 'base', label: 'base', desc: '只用 Anima_base 模型，泛用性最强的基底模型，构图能力强，画师串遵循强，速度较慢' },
-  { value: 'hybrid', label: 'base+turbo', desc: 'turbo + base，切换时需要加载模型导致首图较慢' },
-]
-// 自定义工作流卡片：始终作为最后一个模式选项出现，选中后遍历 workflow 目录
-const CUSTOM_WORKFLOW_MODE_OPTION = {
-  value: 'custom',
-  label: '自定义',
-  desc: '使用你自己放在 workflow 目录下的工作流',
-}
-// 「自定义」模式下生图时，按节点标题注入的内容（对应 imageSkill.js 的 NODE_TITLES 注入逻辑）
-// type 取内置工作流实测的节点类名：负面=CLIPTextEncode，宽/长=PrimitiveInt，其余=PrimitiveString
-const workflowInjectRows = [
-  { node: '画面描述', type: 'PrimitiveString', desc: '替换为本次生成的画面描述（优先替换标题节点里含「请输入画面描述」占位符的输入）' },
-  { node: '画师串', type: 'PrimitiveString', desc: '当前画师串（角色 / 场景 / 全局设置）' },
-  { node: '图片的宽', type: 'PrimitiveInt', desc: '目标图片宽度' },
-  { node: '图片的长', type: 'PrimitiveInt', desc: '目标图片高度' },
-  { node: '质量提示词', type: 'PrimitiveString', desc: '质量提示词；留空时保留工作流里自带的默认值' },
-  { node: '负面提示词', type: 'CLIPTextEncode', desc: '负面提示词；留空时保留默认值，缺少该标题时自动写入 KSampler 负面输入来源的文本节点' },
-  { node: 'lora触发词', type: 'PrimitiveString', desc: '所有已启用 LoRA 的触发词拼接' },
-]
-// 放大细化工作流由 HiresFix 单独管理，不作为生图工作流选项
-const NON_GENERATION_WORKFLOWS = ['放大细化工作流.json', '放大细化工作流-进阶.json']
-
-const sceneOptions = [
-  { key: 'chat', label: '私聊' },
-  { key: 'group', label: '群聊' },
-  { key: 'moments', label: '朋友圈' },
-  { key: 'events', label: '奇遇' },
-  { key: 'schedule', label: '日程' },
-  { key: 'mailbox', label: '信箱' },
-]
-
-// 可单独指定工作流的用途；parent 用于「跟随…」的默认项文案，与后端 imagePurposes.js 一致
-const routePurposeOptions = [
-  { key: 'chat', label: '私聊' },
-  { key: 'group', label: '群聊' },
-  { key: 'moments', label: '朋友圈' },
-  { key: 'events', label: '奇遇' },
-  { key: 'schedule', label: '日程' },
-  { key: 'mailbox', label: '信箱' },
-  { key: 'newspaper', label: '日报', parent: '朋友圈' },
-  { key: 'diary', label: '日记', parent: '朋友圈' },
-  { key: 'media', label: '媒体', parent: '朋友圈' },
-]
-
-const workflowMode = ref('turbo')
-const workflowRoutes = ref({})
-const workflowScene = ref({ chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base' })
-const workflowCustomTemplate = ref('')
-const customWorkflowList = ref([])
-const customWorkflowLoading = ref(false)
 const wfResetting = ref(false)
-const wfSaving = ref(false)
-const showWfModeDialog = ref(false)
 const showWfResetDialog = ref(false)
-
-const workflowModeOptions = computed(() => [...BASE_WORKFLOW_MODE_OPTIONS, CUSTOM_WORKFLOW_MODE_OPTION])
-const currentWorkflowModeLabel = computed(() => {
-  if (workflowMode.value === 'hybrid') return 'Hybrid'
-  return workflowModeOptions.value.find(mode => mode.value === workflowMode.value)?.label ?? workflowMode.value
-})
-const customWorkflowOptions = computed(() =>
-  customWorkflowList.value.map(w => ({ value: w.filename, label: w.label }))
-)
-
-// 弹窗草稿状态
-const wfModeDraft = ref('turbo')
-const wfSceneDraft = ref({ chat: 'turbo', group: 'base', moments: 'base', events: 'base', schedule: 'base', mailbox: 'base' })
-const wfCustomDraft = ref('')
-const wfRoutesDraft = ref({})
-
-function routeTargetOptions(purpose) {
-  const options = [
-    { value: '', label: purpose.parent ? `跟随${purpose.parent}` : '跟随模式' },
-    { value: 'turbo', label: 'turbo' },
-    { value: 'base', label: 'base' },
-    ...customWorkflowOptions.value,
-  ]
-  const current = wfRoutesDraft.value[purpose.key]
-  if (current && !options.some(o => o.value === current)) options.push({ value: current, label: `${current.replace(/\.json$/i, '')}（缺失）` })
-  return options
-}
-
-async function fetchCustomWorkflows() {
-  customWorkflowLoading.value = true
-  try {
-    const data = await getWorkflows()
-    customWorkflowList.value = (data.workflows || [])
-      .filter(w => !NON_GENERATION_WORKFLOWS.includes(w.filename) && !w.filename.startsWith('放大细化工作流'))
-  } catch {
-    customWorkflowList.value = []
-  } finally {
-    customWorkflowLoading.value = false
-  }
-}
-
-function openWfModeDialog() {
-  wfModeDraft.value = workflowMode.value
-  wfSceneDraft.value = { ...workflowScene.value }
-  wfCustomDraft.value = workflowCustomTemplate.value
-  wfRoutesDraft.value = Object.fromEntries(routePurposeOptions.map(p => [p.key, workflowRoutes.value[p.key] || '']))
-  showWfModeDialog.value = true
-  // 每次打开都重新拉取，workflow 目录新增文件后无需刷新页面
-  fetchCustomWorkflows()
-}
-
-async function saveWfModeDialog() {
-  if (wfModeDraft.value === 'custom' && !wfCustomDraft.value) {
-    toastFn?.('请先选择一个自定义工作流', 'warning')
-    return
-  }
-  wfSaving.value = true
-  try {
-    const modeChanged = wfModeDraft.value !== workflowMode.value
-    const sceneChanged = JSON.stringify(wfSceneDraft.value) !== JSON.stringify(workflowScene.value)
-    const customChanged = wfCustomDraft.value !== workflowCustomTemplate.value
-    const routesChanged = routePurposeOptions.some(p => (wfRoutesDraft.value[p.key] || '') !== (workflowRoutes.value[p.key] || ''))
-
-    if (modeChanged || customChanged) await updateWorkflowMode(wfModeDraft.value, wfCustomDraft.value)
-    if (sceneChanged || modeChanged) await updateWorkflowScene({ ...wfSceneDraft.value })
-    if (routesChanged) {
-      const data = await updateWorkflowRoutes({ ...wfRoutesDraft.value })
-      workflowRoutes.value = { ...(data?.workflow?.routes || {}) }
-    }
-
-    workflowMode.value = wfModeDraft.value
-    workflowScene.value = { ...wfSceneDraft.value }
-    workflowCustomTemplate.value = wfCustomDraft.value
-    showWfModeDialog.value = false
-  } catch {} finally { wfSaving.value = false }
-}
 
 async function resetWorkflow() {
   if (wfResetting.value) return
@@ -3712,43 +2976,6 @@ function resetTestPrompts() {
 .disturb-option-hint {
   flex: 1; min-width: 140px; font-size: 12px; color: var(--text-secondary);
 }
-.sr { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; }
-.image-connection-card { gap: 8px; }
-.novelai-relay-entry-row { justify-content: flex-end; }
-.image-provider-tabs { margin-bottom: 4px; }
-.image-connection-fields { min-width: 0; }
-.image-connection-fields .fd { margin-bottom: 8px; line-height: 1.5; }
-.novelai-model-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 14px; }
-.novelai-model-select { flex: 1; min-width: 0; }
-.novelai-api-mode-row { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 8px 0; }
-.novelai-api-url { flex: 1; min-width: 0; }
-.novelai-proxy-heading { display: flex; align-items: center; margin: 4px 0 10px; }
-.novelai-hint-enter-active, .novelai-hint-leave-active { transition: opacity var(--dur-interaction) var(--ease-standard); }
-.novelai-hint-enter-from, .novelai-hint-leave-to { opacity: 0; }
-.novelai-model-hint { overflow-wrap: anywhere; }
-.image-connection-card .sr { flex-wrap: wrap; }
-.novelai-model-hint { margin: 4px 0 10px; color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.5; }
-.novelai-resolution-field { min-width: 0; margin: 10px 0; }
-.novelai-steps-field { min-width: 0; margin: 10px 0; }
-.novelai-param-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
-.novelai-param-field { min-width: 0; }
-.novelai-slider-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.novelai-slider-heading > span { min-width: 32px; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
-.novelai-setting-label { display: block; margin: 0 0 6px; color: var(--text-secondary); font-size: 12px; }
-.novelai-dimensions-row { margin-bottom: 8px; }
-.novelai-resolution-presets { margin-bottom: 8px; }
-.conn-switch-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin: 8px 0; color: var(--text-secondary); font-size: 12px; line-height: 1.45;
-}
-.conn-key-hint {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin: -2px 0 4px; color: var(--text-secondary); font-size: 11px; line-height: 1.45;
-}
-.conn-health-hint { color: var(--text-secondary); font-size: 11px; }
-.sd { width: 9px; height: 9px; border-radius: 50%; }
-.sd.on { background: var(--success); }
-.sd.off { background: var(--danger); }
 
 .sp-btn-small { padding:6px 14px; font-size:12px; margin-right:6px; }
 
@@ -4048,7 +3275,6 @@ function resetTestPrompts() {
     padding: 8px 0; margin-bottom: 20px;
   }
   .settings-grid { grid-template-columns: 1fr; }
-  .novelai-param-row { grid-template-columns: 1fr; gap: 8px; }
   .fr { flex-direction: column; gap: 10px; }
   .style-preview-img { max-width: 100%; }
   /* 自由画面测试：textarea 与按钮纵向堆叠，输入区占满卡片宽度 */
@@ -4072,161 +3298,6 @@ function resetTestPrompts() {
   .memory-settings-entry,
   .memory-entry-arrow { transition: none; }
   .memory-settings-entry:hover .memory-entry-arrow { transform: none; }
-}
-
-/* ── 工作流模式弹窗 ── */
-.wf-mode-footer, .wf-mode-footer-actions {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-}
-.wf-mode-footer { width: 100%; justify-content: space-between; }
-.wf-mode-options {
-  display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
-}
-.wf-mode-option {
-  flex: 1 1 140px;
-  min-width: 0;
-  background: var(--bg-secondary);
-  border: 2px solid var(--border);
-  border-radius: 12px;
-  padding: 14px 12px;
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.2s;
-  display: flex; flex-direction: column; gap: 6px;
-  text-align: center;
-}
-.wf-mode-option:hover { border-color: var(--accent); }
-.wf-mode-option.active {
-  border-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.08);
-}
-.wf-mo-title {
-  font-size: 14px; font-weight: 600; color: var(--text-bright);
-}
-.wf-mo-desc {
-  font-size: 12px; color: var(--text-secondary); line-height: 1.4;
-}
-.wf-mo-desc:deep(.wf-mo-highlight) {
-  color: var(--accent); font-weight: 700;
-}
-@media (max-width: 640px) {
-  .wf-mode-option { flex: 1 1 calc(50% - 6px); }
-}
-.wf-mode-downloads {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 8px; padding: 10px 14px; margin-bottom: 4px;
-}
-.wf-mode-dl-hint {
-  font-size: 12px; color: var(--text-secondary); margin: 0 0 6px;
-}
-.wf-dl-item {
-  font-size: 12px; color: var(--text-secondary); line-height: 1.8;
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-}
-.wf-dl-label { font-weight: 500; color: var(--text-bright); min-width: 40px; }
-.wf-dl-item a { color: var(--accent); text-decoration: underline; }
-.wf-dl-item a:hover { color: var(--accent-hover, var(--accent)); }
-.wf-dl-sep { opacity: 0.4; margin: 0 2px; }
-.wf-dl-alt { opacity: 0.5; }
-.wf-mode-hint {
-  font-size: 12px; color: var(--text-secondary);
-  margin-bottom: 10px; text-align: center;
-}
-.wf-mode-custom {
-  background: rgba(var(--accent-rgb), 0.04);
-  border: 1px solid rgba(var(--accent-rgb), 0.12);
-  border-radius: 8px; padding: 12px 16px;
-  margin-bottom: 12px;
-}
-.wf-mode-custom-empty {
-  font-size: 12px; color: var(--text-secondary);
-  margin: 8px 0 0; text-align: center;
-}
-.wf-inject-note {
-  margin-top: 12px; padding-top: 12px;
-  border-top: 1px dashed rgba(var(--accent-rgb), 0.2);
-}
-.wf-inject-title {
-  font-size: 12px; font-weight: 600; color: var(--text-bright);
-  margin-bottom: 8px;
-}
-.wf-inject-list {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.wf-inject-row {
-  display: grid;
-  grid-template-columns: 84px 112px 1fr;
-  align-items: baseline;
-  column-gap: 8px;
-  font-size: 12px; line-height: 1.5;
-}
-.wf-inject-node {
-  justify-self: start;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: rgba(var(--accent-rgb), 0.1);
-  border: 1px solid rgba(var(--accent-rgb), 0.22);
-  color: var(--accent); font-weight: 600; white-space: nowrap;
-}
-.wf-inject-type {
-  justify-self: start;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: rgba(var(--accent-rgb), 0.06);
-  border: 1px solid rgba(var(--accent-rgb), 0.14);
-  color: var(--text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px; line-height: 16px; white-space: nowrap;
-}
-.wf-inject-desc {
-  min-width: 0;
-  color: var(--text-secondary);
-}
-@media (max-width: 640px) {
-  .wf-inject-row { grid-template-columns: auto auto; }
-  .wf-inject-desc { grid-column: 1 / -1; }
-}
-.wf-inject-tip {
-  margin: 10px 0 0; font-size: 11px; line-height: 1.5;
-  color: var(--text-secondary); opacity: 0.85;
-}
-.wf-mode-scenes {
-  background: rgba(var(--accent-rgb), 0.04);
-  border: 1px solid rgba(var(--accent-rgb), 0.12);
-  border-radius: 8px; padding: 12px 16px;
-}
-.wf-scene-row-h {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 6px 0;
-}
-.wf-scene-row-h + .wf-scene-row-h { border-top: 1px solid var(--border); }
-.wf-scene-name {
-  font-size: 13px; color: var(--text-primary);
-}
-.wf-scene-toggle {
-  display: flex; gap: 4px;
-}
-.wf-mode-routes { margin-top: 12px; }
-.wf-route-select { width: 200px; max-width: 60%; }
-.wf-toggle-btn {
-  padding: 3px 14px; font-size: 12px;
-}
-/* hybrid 场景展开/收起动画 */
-.expand-enter-active, .expand-leave-active {
-  transition: max-height 0.3s ease, opacity 0.3s ease, padding 0.3s ease, border-width 0.3s ease;
-  overflow: hidden;
-}
-.expand-enter-from, .expand-leave-to {
-  max-height: 0;
-  opacity: 0;
-  padding-top: 0; padding-bottom: 0;
-  border-top-width: 0; border-bottom-width: 0;
-}
-.expand-enter-to, .expand-leave-from {
-  max-height: 300px;
-  opacity: 1;
 }
 
 /* ── 界面主题（功能开关内）── */

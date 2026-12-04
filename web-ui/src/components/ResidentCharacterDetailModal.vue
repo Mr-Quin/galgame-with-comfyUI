@@ -407,12 +407,12 @@
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
                   </span>
                 </span>
-                <span class="lora-check-text">启用自定义工作流</span>
+                <span class="lora-check-text">单独指定制图配置</span>
               </label>
                 <Transition name="lora-expand">
                   <div v-if="customWorkflowEnabled" class="lora-workflow-select">
-                    <linshe-select v-model="editingCustomWorkflow" :options="customWorkflowOptions" placeholder="请选择自定义工作流（放在workflows文件夹下）" />
-                    <p class="form-hint">单人图片才会启用自定工作流，可以给某个角色单独设置完全自由的工作流，同样会默认注入长、宽、画师串、画面描述、lora（如果设置了），不需要的节点可以去掉。</p>
+                    <linshe-select v-model="editingCustomWorkflow" :options="customWorkflowOptions" placeholder="选择一个 ComfyUI 配置" />
+                    <p class="form-hint">只用于这个角色的单人 ComfyUI 图片，同样会注入长、宽、画师串、画面描述和 LoRA。配置在设置页「图片生成服务」里管理。</p>
                   </div>
                 </Transition>
               </div>
@@ -859,13 +859,12 @@ function onOverlayClick() {
   clickShouldClose.value = false
 }
 
-const FILTERED_CUSTOM_WORKFLOW_NAMES = ['制图工作流.json', '制图工作流-加入lora.json', '制图工作流-加入lora2.json', '制图工作流-加入lora3.json']
-const filteredWorkflows = computed(() =>
-  (customWorkflows.value || []).filter(w => !FILTERED_CUSTOM_WORKFLOW_NAMES.includes(w.filename))
-)
-const customWorkflowOptions = computed(() =>
-  filteredWorkflows.value.map(w => ({ value: w.filename, label: w.label }))
-)
+const customWorkflowOptions = computed(() => {
+  const options = customWorkflows.value.map(p => ({ value: p.id, label: p.name }))
+  const current = editingCustomWorkflow.value
+  if (current && !options.some(o => o.value === current)) options.push({ value: current, label: current.replace(/\.json$/i, '') })
+  return options
+})
 
 const civitaiRedSearchUrl = computed(() => {
   const name = (props.character?.name || props.character?.display_name || '').replaceAll('_', ' ')
@@ -1182,8 +1181,8 @@ async function toggleScheduleDisabled() {
 
 async function fetchWorkflows() {
   try {
-    const data = await api.getWorkflows()
-    customWorkflows.value = data.workflows || []
+    const setup = await api.getImageSetup()
+    customWorkflows.value = (setup.profiles || []).filter(p => p.kind === 'comfyui')
   } catch { customWorkflows.value = [] }
 }
 

@@ -896,25 +896,6 @@ export async function syncActiveLlmProfile() {
   await request(`/config/llm/profiles/active/sync`, { method: 'PUT' })
 }
 
-// ── NovelAI 配置 Profile 管理 ──
-
-export async function getNovelaiProfiles() {
-  return request(`/config/novelai/profiles`)
-}
-
-/** 新增配置：后端默认复制当前生效的整套 NovelAI 参数（含 API Key） */
-export async function addNovelaiProfile(name) {
-  return request(`/config/novelai/profiles`, { method: 'POST', body: { name } })
-}
-
-export async function deleteNovelaiProfile(id) {
-  return request(`/config/novelai/profiles/${id}`, { method: 'DELETE' })
-}
-
-export async function activateNovelaiProfile(id) {
-  return request(`/config/novelai/profiles/${id}/activate`, { method: 'POST' })
-}
-
 // ── Chat Memory ──
 async function jsonRequest(url, options) {
   const res = await fetch(url, options)
@@ -1298,12 +1279,6 @@ export function regenerateEventImage(eventId, step, stepId) {
   return request(`/events/${encodeURIComponent(eventId)}/regenerate-image`, { method: 'POST', body: { step, stepId } })
 }
 
-export async function imageProviderHealth(data = {}) {
-  try {
-    return await request(`/images/provider-health`, { method: 'POST', body: data })
-  } catch { return { connected: false, provider: data.provider || 'comfyui' } }
-}
-
 // ── Gift 送礼 ──
 export async function sendGift(characterId, giftType, giftLine = '', clientGiftId) {
   return request(`/characters/${characterId}/gift`, { method: 'POST', body: { giftType, giftLine, clientGiftId } })
@@ -1640,19 +1615,36 @@ export async function restoreWorkflow() {
   return request(`/workflows/restore`, { method: 'POST' })
 }
 
-export async function updateWorkflowMode(mode, customTemplate) {
-  const body = { mode }
-  // mode === 'custom' 时一并提交全局自定义工作流文件名
-  if (customTemplate !== undefined) body.customTemplate = customTemplate
-  return request(`/config/workflow-mode`, { method: 'PUT', body })
+// ── 图片生成：连接 / 配置 / 用途分配 ──
+
+export function getImageSetup() {
+  return request(`/image-setup`)
 }
 
-export async function updateWorkflowScene(scene) {
-  return request(`/config/workflow-scene`, { method: 'PUT', body: { scene } })
+export function saveImageConnection(connection) {
+  return request(`/image-setup/connections`, { method: 'POST', body: connection })
 }
 
-export async function updateWorkflowRoutes(routes) {
-  return request(`/config/workflow-routes`, { method: 'PUT', body: { routes } })
+export function deleteImageConnection(id) {
+  return request(`/image-setup/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function testImageConnection(connection) {
+  try {
+    return await request(`/image-setup/connections/test`, { method: 'POST', body: connection })
+  } catch (err) { return { connected: false, provider: connection.kind, error: err.message } }
+}
+
+export function saveImageProfile(profile) {
+  return request(`/image-setup/profiles`, { method: 'POST', body: profile })
+}
+
+export function deleteImageProfile(id) {
+  return request(`/image-setup/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function saveImageBindings(bindings) {
+  return request(`/image-setup/bindings`, { method: 'PUT', body: bindings })
 }
 
 // ── 信箱 ──
