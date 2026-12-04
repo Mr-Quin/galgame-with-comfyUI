@@ -4,23 +4,19 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { config } from '../config.js';
 import { withImageGpu } from './speechGpu.js';
+import { speechComfyUrl } from './speechGpuPolicy.js';
 import { isApiWorkflow, attachPngWorkflow } from './imageWorkflowMetadata.js';
 
 const getBase = () => config.comfyui.url.replace(/\/+$/, '');
+const baseOf = connection => (connection?.url || config.comfyui.url).replace(/\/+$/, '');
 const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 小时，WebSocket 与轮询兜底共用
 
-// ── 节点定义缓存（从 ComfyUI /object_info 获取，~2.8MB，常驻内存）──
+// ── 节点定义缓存（从各 ComfyUI 连接的 /object_info 获取，常驻内存）──
 
-let objectInfoCache = null;   // 完整响应，含 input/output/meta 等，供未来扩展使用
-let widgetSlotMap = null;     // Map<nodeType, [{name, slot}]>  所有 widget 输入的位置
-let pollingTimer = null;
+const objectInfo = new Map(); // base → { info, slots, timer, ready }
 
-/**
- * 从 ComfyUI 获取所有已注册节点的完整 input schema。
- * 用于解析紧凑格式 workflow（如 aki-v2）中省略的 widget 输入。
- */
-async function fetchObjectInfo() {
-  const url = `${getBase()}/object_info`;
+async function fetchObjectInfo(base) {
+  const url = `${base}/object_info`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`object_info returned ${res.status} (url: ${url})`);
   return res.json();
@@ -66,35 +62,43 @@ function buildWidgetSlotMap(objectInfo) {
   return map;
 }
 
-/** 启动后台轮询，直到成功获取 object_info */
-function startObjectInfoPolling() {
-  if (pollingTimer) return;
+/** 按连接地址后台轮询 object_info，直到成功；返回首次尝试的结果 */
+export function primeObjectInfo(base = getBase()) {
+  const existing = objectInfo.get(base);
+  if (existing) return existing.ready;
+  const entry = { info: null, slots: null, timer: null, ready: null };
+  objectInfo.set(base, entry);
 
   const poll = async () => {
     try {
-      console.log('[comfyClient] 以夜色为墨、星屑为媒。画阵「千门列相」，展卷！（正在读取 ComfyUI 节点定义 /object_info）');
-      const info = await fetchObjectInfo();
-      objectInfoCache = info;
-      widgetSlotMap = buildWidgetSlotMap(info);
-      console.log(`[comfyClient] 节点阵列已就位。已缓存 ${Object.keys(info).length} 种节点（${(JSON.stringify(info).length/1024).toFixed(0)} KB），其中 ${widgetSlotMap.size} 种带控件`);
-      // 成功后清除定时器
-      if (pollingTimer) {
-        clearInterval(pollingTimer);
-        pollingTimer = null;
+      console.log(`[comfyClient] 以夜色为墨、星屑为媒。画阵「千门列相」，展卷！（正在读取 ComfyUI 节点定义 ${base}/object_info）`);
+      const info = await fetchObjectInfo(base);
+      entry.info = info;
+      entry.slots = buildWidgetSlotMap(info);
+      console.log(`[comfyClient] 节点阵列已就位。已缓存 ${Object.keys(info).length} 种节点（${(JSON.stringify(info).length/1024).toFixed(0)} KB），其中 ${entry.slots.size} 种带控件`);
+      if (entry.timer) {
+        clearInterval(entry.timer);
+        entry.timer = null;
       }
     } catch (err) {
-      console.log(`[comfyClient] 无法读取节点定义（/object_info），30 秒后重试｜${err.message}`);
+      console.log(`[comfyClient] 无法读取节点定义（${base}/object_info），30 秒后重试｜${err.message}`);
     }
   };
 
-  poll(); // 立即尝试一次
-  pollingTimer = setInterval(poll, 30_000);
+  entry.ready = poll();
+  entry.timer = setInterval(poll, 30_000);
   // 后台探测不应阻止进程退出（否则测试进程会被该定时器吊住）
-  pollingTimer.unref();
+  entry.timer.unref();
+  return entry.ready;
 }
 
-// 模块加载时启动轮询
-startObjectInfoPolling();
+// Node definitions are nearly identical across servers, so any loaded copy beats the fallback table.
+function cachedInfo(base) {
+  const own = objectInfo.get(base ?? getBase());
+  if (own?.info) return own;
+  for (const entry of objectInfo.values()) if (entry.info) return entry;
+  return null;
+}
 
 // ── 紧凑格式硬编码兜底（object_info 不可用时的最后防线）──
 
@@ -154,6 +158,7 @@ const OUTPUT_DEFS_FALLBACK = {
 
 function getOutputDefs(classType) {
   // 优先从 ComfyUI /object_info 缓存动态获取（支持自定义节点）
+  const objectInfoCache = cachedInfo()?.info;
   if (objectInfoCache?.[classType] && Array.isArray(objectInfoCache[classType].output_name)) {
     const info = objectInfoCache[classType];
     return info.output_name.map((name, i) => ({
@@ -264,7 +269,8 @@ export function apiToGui(api) {
   };
 }
 
-export function guiToApi(workflow) {
+export function guiToApi(workflow, { base } = {}) {
+  const widgetSlotMap = cachedInfo(base)?.slots;
   if (!Array.isArray(workflow.nodes)) {
     throw new Error('Invalid workflow: missing or malformed "nodes" array. Please check your workflow JSON file.');
   }
@@ -386,10 +392,10 @@ function getTitle(node) {
  * 解析 ComfyUI 400 错误中的 value_not_in_list 信息，生成用户友好提示
  * 例如模型缺失 → 建议切换工作流模式或补全模型文件
  */
-function formatComfyUIError(errText, status) {
+function formatComfyUIError(errText, status, base = getBase()) {
   // 405 特判：Windows 上 localhost 可能解析到 IPv6 或被代理拦截
   if (status === 405) {
-    const currentUrl = config.comfyui.url || '未配置';
+    const currentUrl = base || '未配置';
     const usingLocalhost = currentUrl.includes('localhost');
     const hint = usingLocalhost
       ? '\n注意: 当前使用 localhost，Windows 上可能优先解析到 IPv6 (::1) 导致 POST 失败\n  建议前往设置页将 ComfyUI 地址改为 http://127.0.0.1:8188'
@@ -489,12 +495,20 @@ function escapeSceneParentheses(workflow) {
   return { ...workflow, nodes };
 }
 
-export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, escapeParens = true } = {}) {
+const OBJECT_INFO_WAIT_MS = 5000;
+
+export async function submitWorkflow(guiWorkflow, onProgress, generation = guiWorkflow.extra?.linsheGeneration, { signal, escapeParens = true, connection } = {}) {
   signal?.throwIfAborted();
+  const base = baseOf(connection);
   const isSavedApiPrompt = isApiWorkflow(guiWorkflow);
   const workflow = isSavedApiPrompt || !escapeParens ? guiWorkflow : escapeSceneParentheses(guiWorkflow);
-  const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow);
-  const result = await withImageGpu(() => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal));
+  if (!isSavedApiPrompt) await Promise.race([primeObjectInfo(base), sleep(OBJECT_INFO_WAIT_MS)]);
+  const apiPrompt = isSavedApiPrompt ? workflow : guiToApi(workflow, { base });
+  const tlsVerify = connection ? connection.tlsVerify !== false : config.comfyui.tlsVerify !== false;
+  const run = () => submitWorkflowWithGpu(workflow, onProgress, generation, apiPrompt, signal, { base, tlsVerify });
+  // Only the server that speech shares a card with needs to take turns with it.
+  const sharesSpeechGpu = base === speechComfyUrl().replace(/\/+$/, '');
+  const result = await (sharesSpeechGpu ? withImageGpu(run) : run());
   signal?.throwIfAborted();
   const snapshot = {
     prompt: apiPrompt,
@@ -526,9 +540,8 @@ async function cancelComfyPrompt(base, promptId) {
   }
 }
 
-async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal) {
+async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPrompt, signal, { base, tlsVerify }) {
   signal?.throwIfAborted();
-  const base = getBase();
   const clientId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // 原图重生直接提交保存的 API 图，避免 API→GUI→API 丢失自定义节点参数。
 
@@ -547,7 +560,7 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(formatComfyUIError(errText, res.status));
+    throw new Error(formatComfyUIError(errText, res.status, base));
   }
 
   const data = await res.json();
@@ -562,7 +575,7 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
     onProgress?.({ phase: 'submitted', promptId });
     // 优先走 WebSocket 实时进度，失败则回退到轮询
     try {
-      return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal });
+      return await wsProgressAndDownload(clientId, promptId, onProgress, { base, signal, tlsVerify });
     } catch (err) {
       signal?.throwIfAborted();
       console.warn(`[comfyClient] WebSocket failed (${err.message}), falling back to polling`);
@@ -576,10 +589,10 @@ async function submitWorkflowWithGpu(guiWorkflow, onProgress, generation, apiPro
 
 // ── WebSocket 实时进度 + 结果监听 ──
 
-export function wsProgressAndDownload(clientId, promptId, onProgress, { base = getBase(), signal } = {}) {
+export function wsProgressAndDownload(clientId, promptId, onProgress, { base = getBase(), signal, tlsVerify = config.comfyui.tlsVerify !== false } = {}) {
   signal?.throwIfAborted();
   const wsUrl = `${base.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(clientId)}`;
-  const wsOpts = config.comfyui.tlsVerify !== false ? {} : { rejectUnauthorized: false };
+  const wsOpts = tlsVerify ? {} : { rejectUnauthorized: false };
   const ws = new WebSocket(wsUrl, wsOpts);
 
   return new Promise((resolve, reject) => {
@@ -843,12 +856,12 @@ export async function downloadImageAsBase64(filename, subfolder = '', type = 'ou
  * 上传图片到 ComfyUI input 目录（供 LoadImage 节点引用）
  * @returns {Promise<string>} ComfyUI 实际保存的文件名
  */
-export async function uploadImage(buffer, filename) {
+export async function uploadImage(buffer, filename, { connection } = {}) {
   const form = new FormData();
   form.append('image', new Blob([buffer]), filename);
   form.append('type', 'input');
   form.append('overwrite', 'true');
-  const res = await fetch(`${getBase()}/upload/image`, { method: 'POST', body: form });
+  const res = await fetch(`${baseOf(connection)}/upload/image`, { method: 'POST', body: form });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(`Upload failed (${res.status}): ${errText.slice(0, 200)}`);
@@ -873,12 +886,7 @@ export function findLatestImageInFolder(folderPath, subfolder = 'bot') {
  * 清除缓存和轮询定时器，立即以新地址重新拉取 object_info。
  */
 export function restartComfyClient() {
-  objectInfoCache = null;
-  widgetSlotMap = null;
-  if (pollingTimer) {
-    clearInterval(pollingTimer);
-    pollingTimer = null;
-  }
-  // 重新开始轮询（poll() 内部会立即尝试一次）
-  startObjectInfoPolling();
+  for (const entry of objectInfo.values()) if (entry.timer) clearInterval(entry.timer);
+  objectInfo.clear();
+  primeObjectInfo();
 }

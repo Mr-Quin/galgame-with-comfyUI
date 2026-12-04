@@ -11,7 +11,7 @@ export async function renderTavernStanding({ gameId, sessionId, character, promp
   const result = await generateImageRaw(sourceWorkflow ? '' : frameStandingPrompt(prompt), sourceWorkflow ? {
     sourceWorkflow, globalLoraSnapshot: sourceWorkflow.generation?.globals,
   } : {
-    ...generation, imageProvider: 'comfyui', scene: 'game', workflowScene: null, promptScene: 'avatar',
+    ...generation, requireComfy: true, scene: 'game', workflowScene: null, promptScene: 'avatar',
     alreadyPrepared: true, disableRAG: true, normalizeComfyCountTags: false,
     negativePrompt: [
       generation.negativePrompt,

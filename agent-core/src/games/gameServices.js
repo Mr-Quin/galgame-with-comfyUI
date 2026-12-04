@@ -370,14 +370,11 @@ export function createGameServices(gameId, repo, assertPermission) {
     if (!session) throw bad('请先创建当前游戏的存档', 404);
     if (typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw bad('图片提示词为空或过长');
     const comfyOnly = options.requireComfyUI === true;
-    if (comfyOnly && (await import('../config.js')).config.comfyui.imageProvider !== 'comfyui') {
-      throw bad('当前未启用 ComfyUI', 409);
-    }
     const loras = resolveLoras?.(session.state);
     const dimension = n => Math.round(Math.max(256, Math.min(2048, Number(n) || 1024)) / 8) * 8;
     const { generateImageRaw } = await import('../services/imageSkill.js');
     const result = await generateImageRaw(options.prompt, { outputScope: 'game', gameId, sessionId: options.sessionId,
-      ...(comfyOnly ? { imageProvider: 'comfyui' } : {}), loras,
+      ...(comfyOnly ? { requireComfy: true } : {}), loras,
       width: dimension(options.width), height: dimension(options.height || 576), negativePrompt: String(options.negativePrompt || '').slice(0, 4000),
       normalizeCountTags: options.normalizeCountTags !== false,
       ...(options.normalizeComfyCountTags === false && { normalizeComfyCountTags: false }),

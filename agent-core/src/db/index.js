@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { config } from '../config.js';
 import { canRestoreStoredLlmProfile, parseStoredLlmProfiles } from '../llm/storedProfiles.js';
 import { initSettingsHandle, loadSystemSettings } from './settings.js';
+import { loadImageSetup } from '../services/imageSetupMigration.js';
 import { initWorldRepository, migrateWorldLanguageStyle } from './worldRepository.js';
 import { migrateLorebooks } from './lorebookRepository.js';
 import { migratePresets } from './presetRepository.js';
@@ -1265,6 +1266,7 @@ function initSchema(db) {
   // 系统设置: 注入句柄并从 DB 加载覆盖 config 内存（DB 优先于代码默认值）
   initSettingsHandle(db);
   loadSystemSettings(db);
+  loadImageSetup(db);
   initWorldRepository(db);
   migrateLorebooks(db);
   migratePresets(db);

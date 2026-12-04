@@ -7,7 +7,8 @@ import path from 'path';
 import { readFileSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import net from 'node:net';
-import { config, autoDetectWorkflowMode } from './src/config.js';
+import { config } from './src/config.js';
+import { autoDetectAnimaModel } from './src/services/imageSetupMigration.js';
 import { getDb, closeDb } from './src/db/index.js';
 import { errorHandler } from './src/middleware/errorHandler.js';
 import { asyncHandler, wrapRouterAsync } from './src/middleware/asyncHandler.js';
@@ -39,6 +40,7 @@ import expressionStandingRoutes from './src/routes/expressionStandings.js';
 import scheduleRoutes from './src/routes/schedule.js';
 import cohabitationRoutes from './src/routes/cohabitation.js';
 import workflowsRoutes from './src/routes/workflows.js';
+import imageSetupRoutes from './src/routes/imageSetup.js';
 import mailboxRoutes from './src/routes/mailbox.js';
 import groupsRoutes from './src/routes/groups.js';
 import libraryRoutes from './src/routes/library.js';
@@ -60,6 +62,7 @@ import { startReplyQueueScheduler } from './src/services/replyQueueScheduler.js'
 import { initialize as initScheduleManager } from './src/services/scheduleManager.js';
 import { startScheduler as startImageCompressor } from './src/services/imageCompressor.js';
 import { startImageServiceHealth } from './src/services/imageServiceHealth.js';
+import { primeObjectInfo } from './src/services/comfyClient.js';
 import { startMailboxScheduler } from './src/services/mailboxScheduler.js';
 import { startWeatherScheduler } from './src/services/weatherService.js';
 import { startGroupIdleScheduler } from './src/services/groupIdleScheduler.js';
@@ -163,6 +166,7 @@ app.use('/api/stream', wrapRouterAsync(streamRoutes));
 app.use('/api/schedule', wrapRouterAsync(scheduleRoutes));
 app.use('/api/cohabitation', wrapRouterAsync(cohabitationRoutes));
 app.use('/api/workflows', wrapRouterAsync(workflowsRoutes));
+app.use('/api/image-setup', wrapRouterAsync(imageSetupRoutes));
 app.use('/api/mailbox', wrapRouterAsync(mailboxRoutes));
 app.use('/api/groups', wrapRouterAsync(groupsRoutes));
 app.use('/api/library', wrapRouterAsync(libraryRoutes));   // /api/library/event-types, /api/library/topics
@@ -302,8 +306,8 @@ if (await portIsServing(config.port)) {
   }
 }
 
-// 初始化时根据 ComfyUI/models/diffusion_models 下的模型自动检测工作流模式（仅首次执行一次）
-autoDetectWorkflowMode();
+// 初始化时根据 ComfyUI/models/diffusion_models 下的模型自动选择 anima 版本（仅首次执行一次）
+autoDetectAnimaModel();
 
 // 初始化角色名称注册表（交叉引用检索）
 refreshCharSearch();
@@ -362,6 +366,7 @@ restoreInitJob();  // 恢复未完成的初始化向导（断点续跑）
 startTownScheduler();
 startTownNpcStockScheduler(); // 货架：后台 3 天换货 + 预生成图标
 startImageServiceHealth();
+primeObjectInfo();
 
 // 先启动 HTTP 服务，向量检查异步进行
 const server = app.listen(config.port, () => {

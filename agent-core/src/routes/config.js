@@ -1,11 +1,10 @@
-import { validateNovelaiUrl } from '../services/novelaiClient.js';
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
-import { config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, getNovelaiApiKey, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, updateWorkflowMode, updateWorkflowScene, updateWorkflowRoutes, updateWorkflowCustomTemplate, getWorkflowConfig, getLlmProfiles, getActiveProfileId, getProfileConnection, getLlmRouting, updateLlmRouting, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, getNovelaiProfiles, getActiveNovelaiProfileId, addNovelaiProfile, deleteNovelaiProfile, activateNovelaiProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays,
-  getGlobalLoraSettings, updateGlobalLora, addGlobalLoraPreset, activateGlobalLoraPreset, deleteGlobalLoraPreset, updateGlobalLoraLibrary, getDraftLlmApiKey,
+import {
+  config, GROUP_SUMMARY_MAX_ROUNDS, updateComfyConfig, updateFeatureFlag, getLlmConfig, getLlmApiKey, updateLlmConfig, updateFreeEggEnabled, updateUserConfig, getUserConfig, updateProactiveFreq, updateEventFreq, updateMomentFreq, updateBackgroundConcurrency, updateDisturbMode, updateDisturbSettings, getLlmProfiles, getActiveProfileId, getProfileConnection, getLlmRouting, updateLlmRouting, addLlmProfile, deleteLlmProfile, activateLlmProfile, syncActiveLlmProfile, updateWeatherConfig, updateHiresSettings, updateHiresLora, updateGroupSummaryInterval, updateGroupTemperature, updateGroupActivity, updateScheduleRefreshDays, getGlobalLoraSettings, updateGlobalLora, addGlobalLoraPreset, activateGlobalLoraPreset, deleteGlobalLoraPreset, updateGlobalLoraLibrary, getDraftLlmApiKey,
 } from '../config.js';
 import { resetClient, chatSync, resetFreeEggFailureCount, testLlmConnection, captureLlmRoute, getLlmRouteContext } from '../llm/llm-client.js';
 import { normalizeModelCapabilities } from '../llm/modelCapabilities.js';
@@ -17,8 +16,7 @@ import { DEFAULT_GLOBAL_RULES } from '../db/seedData.js';
 import { restartProactiveFreq } from '../services/proactiveChatScheduler.js';
 import { restartEventScheduler } from '../services/eventScheduler.js';
 import { refreshMomentFrequency } from '../services/momentScheduler.js';
-import { restartComfyClient } from '../services/comfyClient.js';
-import { resetImageServiceHealth } from '../services/imageServiceHealth.js';
+import { publicImageSetup } from '../services/imageSetup.js';
 import { triggerDisturbCheck } from '../services/disturbModeScheduler.js';
 import { restartWeatherScheduler, triggerUpdate as triggerWeatherUpdate } from '../services/weatherService.js';
 import { applyFromConfig } from '../services/llmConcurrency.js';
@@ -48,27 +46,6 @@ router.put('/system-rules', (req, res) => {
 // 内置官方地址（仅 DeepSeek，其余走自定义中转站）。
 // 命中这些地址时视为官方直连：用于自动关闭「后台 LLM 任务队列」等仅自定义场景可用的开关。
 const PRESET_LLM_URLS = ['https://api.deepseek.com'];
-
-/** NovelAI 生效配置的公开视图（密钥只回 hasKey） */
-function novelaiConfigPayload() {
-  return {
-    imageProvider: config.comfyui.imageProvider,
-    novelaiApiFormat: config.comfyui.novelaiApiFormat,
-    novelaiUrl: config.comfyui.novelaiUrl,
-    novelaiProxyUrl: config.comfyui.novelaiProxyUrl,
-    novelaiModel: config.comfyui.novelaiModel,
-    novelaiArtist: config.comfyui.novelaiArtist,
-    novelaiWidth: config.comfyui.novelaiWidth,
-    novelaiHeight: config.comfyui.novelaiHeight,
-    novelaiSteps: config.comfyui.novelaiSteps,
-    novelaiSampler: config.comfyui.novelaiSampler,
-    novelaiNoiseSchedule: config.comfyui.novelaiNoiseSchedule,
-    novelaiGuidance: config.comfyui.novelaiGuidance,
-    novelaiQualityPrompt: config.comfyui.novelaiQualityPrompt,
-    novelaiNegativePrompt: config.comfyui.novelaiNegativePrompt,
-    novelaiApiKeySet: Boolean(getNovelaiApiKey()),
-  };
-}
 
 // GET/PUT /api/config/memory — 聊天记忆模型配置（Key 仅保存，不回显）
 router.get('/memory', (_req, res) => {
@@ -122,21 +99,7 @@ router.get('/', (req, res) => {
   res.json({
     comfy: {
       imageProvider: config.comfyui.imageProvider || 'comfyui',
-      novelaiApiFormat: config.comfyui.novelaiApiFormat || 'relay',
       url: config.comfyui.url,
-      novelaiUrl: config.comfyui.novelaiUrl,
-      novelaiProxyUrl: config.comfyui.novelaiProxyUrl,
-      novelaiModel: config.comfyui.novelaiModel,
-      novelaiArtist: config.comfyui.novelaiArtist ?? '',
-      novelaiWidth: config.comfyui.novelaiWidth,
-      novelaiHeight: config.comfyui.novelaiHeight,
-      novelaiSteps: config.comfyui.novelaiSteps,
-      novelaiSampler: config.comfyui.novelaiSampler,
-      novelaiNoiseSchedule: config.comfyui.novelaiNoiseSchedule,
-      novelaiGuidance: config.comfyui.novelaiGuidance,
-      novelaiQualityPrompt: config.comfyui.novelaiQualityPrompt ?? '',
-      novelaiNegativePrompt: config.comfyui.novelaiNegativePrompt ?? '',
-      novelaiApiKeySet: Boolean(getNovelaiApiKey()),
       artist: config.comfyui.artist,
       width: config.comfyui.width,
       height: config.comfyui.height,
@@ -148,7 +111,6 @@ router.get('/', (req, res) => {
       eventHeight: config.comfyui.eventHeight,
       qualityPrompt: config.comfyui.qualityPrompt ?? '',
       negativePrompt: config.comfyui.negativePrompt ?? '',
-      tlsVerify: config.comfyui.tlsVerify,
       globalLora: config.comfyui.globalLora || [],
       hiresSamplingMode: config.comfyui.hiresSamplingMode,
       hiresGlobalLoraScale: config.comfyui.hiresGlobalLoraScale,
@@ -169,8 +131,7 @@ router.get('/', (req, res) => {
     llmProfiles: getLlmProfiles(),
     activeLlmProfileId: getActiveProfileId(),
     llmRouting: getLlmRouting(),
-    novelaiProfiles: getNovelaiProfiles(),
-    activeNovelaiProfileId: getActiveNovelaiProfileId(),
+    imageSetup: publicImageSetup(),
     disturb: {
       startTime: config.disturb.startTime,
       endTime: config.disturb.endTime,
@@ -178,7 +139,6 @@ router.get('/', (req, res) => {
       hideWorld: config.disturb.hideWorld || false,
       skipWeekends: config.disturb.skipWeekends || false,
     },
-    workflow: getWorkflowConfig(),
     groupChat: {
       activity: config.groupChat?.activity ?? 2,
       temperature: config.groupChat?.temperature ?? 0.7,
@@ -216,51 +176,11 @@ router.put('/group-summary-interval', (req, res) => {
   res.json({ ok: true, summaryInterval: config.groupChat.summaryInterval });
 });
 
-// PUT /api/config/comfy — 更新 ComfyUI 参数
+// PUT /api/config/comfy：更新各场景的画师串、尺寸与提示词覆盖
 router.put('/comfy', (req, res) => {
-  const { artist, width, height, url, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, tlsVerify, qualityPrompt, negativePrompt, imageProvider, novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiModel, novelaiArtist, novelaiWidth, novelaiHeight, novelaiSteps, novelaiSampler, novelaiNoiseSchedule, novelaiGuidance, novelaiQualityPrompt, novelaiNegativePrompt, novelaiApiKey, clearNovelaiApiKey } = req.body;
-  try {
-    if (novelaiApiFormat !== undefined && !['official', 'native', 'relay'].includes(novelaiApiFormat)) throw new Error('NovelAI 接口协议无效');
-    if (novelaiUrl !== undefined && String(novelaiUrl).trim()) validateNovelaiUrl(novelaiUrl);
-    if (novelaiProxyUrl !== undefined && String(novelaiProxyUrl).trim()) validateNovelaiUrl(novelaiProxyUrl, '代理地址');
-  } catch (error) { return res.status(400).json({ error: error.message }); }
-  updateComfyConfig({ artist, width, height, url, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, tlsVerify, qualityPrompt, negativePrompt, imageProvider, novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiModel, novelaiArtist, novelaiWidth, novelaiHeight, novelaiSteps, novelaiSampler, novelaiNoiseSchedule, novelaiGuidance, novelaiQualityPrompt, novelaiNegativePrompt, novelaiApiKey, clearNovelaiApiKey });
-  // URL 或 TLS 设置变更后立即重启 ComfyUI 客户端连接（使新地址/证书策略立即生效）
-  if (url !== undefined || tlsVerify !== undefined) {
-    restartComfyClient();
-  }
-  if ([url, tlsVerify, imageProvider].some(v => v !== undefined)) {
-    resetImageServiceHealth();
-  }
-  res.json({ ok: true, ...novelaiConfigPayload(), url: config.comfyui.url });
-});
-
-// ── NovelAI 配置 Profile 管理 ──
-
-// GET /api/config/novelai/profiles — 获取所有 NovelAI 配置（密钥只回是否已保存）
-router.get('/novelai/profiles', (_req, res) => {
-  res.json({ profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
-});
-
-// POST /api/config/novelai/profiles — 新增配置（默认复制当前生效的整套配置）
-router.post('/novelai/profiles', (req, res) => {
-  const result = addNovelaiProfile(req.body?.name);
-  if (!result.ok) return res.status(400).json({ error: result.error });
-  res.json({ ok: true, profile: result.profile, profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
-});
-
-// DELETE /api/config/novelai/profiles/:id — 删除配置（最后一套不可删）
-router.delete('/novelai/profiles/:id', (req, res) => {
-  const result = deleteNovelaiProfile(req.params.id);
-  if (!result.ok) return res.status(400).json({ error: result.error });
-  res.json({ ok: true, ...novelaiConfigPayload(), profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
-});
-
-// POST /api/config/novelai/profiles/:id/activate — 切换生效配置
-router.post('/novelai/profiles/:id/activate', (req, res) => {
-  const result = activateNovelaiProfile(req.params.id);
-  if (!result.ok) return res.status(400).json({ error: result.error });
-  res.json({ ok: true, ...novelaiConfigPayload(), profiles: getNovelaiProfiles(), activeProfileId: getActiveNovelaiProfileId() });
+  const { artist, width, height, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, qualityPrompt, negativePrompt } = req.body;
+  updateComfyConfig({ artist, width, height, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, qualityPrompt, negativePrompt });
+  res.json({ ok: true });
 });
 
 router.get('/global-lora', (req, res) => {
@@ -926,37 +846,6 @@ router.put('/disturb-mode', (req, res) => {
   // 总开关变更后立即触发一次检测
   triggerDisturbCheck();
   res.json({ ok: true, disturbMode: config.features.disturbMode });
-});
-
-// PUT /api/config/workflow-mode — 更新工作流模式 (base|turbo|hybrid|custom)
-// mode === 'custom' 时可同时传 customTemplate（workflow/ 目录下的文件名）
-router.put('/workflow-mode', (req, res) => {
-  const { mode, customTemplate } = req.body;
-  if (!mode || !['base', 'turbo', 'hybrid', 'custom'].includes(mode)) {
-    return res.status(400).json({ error: 'mode must be base, turbo, hybrid, or custom' });
-  }
-  if (customTemplate !== undefined) {
-    const customResult = updateWorkflowCustomTemplate(customTemplate);
-    if (!customResult.ok) return res.status(400).json(customResult);
-  }
-  const result = updateWorkflowMode(mode);
-  if (!result.ok) return res.status(400).json(result);
-  res.json({ ok: true, workflow: getWorkflowConfig() });
-});
-
-// PUT /api/config/workflow-scene — 更新 hybrid 模式下场景→工作流映射
-router.put('/workflow-scene', (req, res) => {
-  const { scene } = req.body;
-  const result = updateWorkflowScene(scene);
-  if (!result.ok) return res.status(400).json(result);
-  res.json({ ok: true, workflow: getWorkflowConfig() });
-});
-
-// PUT /api/config/workflow-routes — 为部分用途指定专用工作流（对所有模式生效）
-router.put('/workflow-routes', (req, res) => {
-  const result = updateWorkflowRoutes(req.body?.routes);
-  if (!result.ok) return res.status(400).json(result);
-  res.json({ ok: true, workflow: getWorkflowConfig() });
 });
 
 // PUT /api/config/disturb-settings — 更新防打扰时间段和角色列表

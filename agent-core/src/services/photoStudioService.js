@@ -16,7 +16,7 @@ import { generateImage, getLastWorkflowMode } from './imageSkill.js';
 import { saveBase64Image } from './imagePaths.js';
 import { broadcast } from './unifiedStreamBus.js';
 import { createPhotoStudioFinishService } from './photoStudioFinish.js';
-import { ACTIVE_WORKFLOW, PRO_WORKFLOW, resolveCustomWorkflowPath } from './workflowTemplates.js';
+import { resolveProfile, workflowPath } from './imageSetup.js';
 import { buildPhotoStudioPrompt, appendPhotoStudioOutfits, DEFAULT_PHOTO_STUDIO_DIMENSIONS, isPairPose, photoStudioDimensions } from './photoStudioWorkflow.js';
 
 export const POSE_GALLERY_DIR = fileURLToPath(new URL('../../assets/pose-gallery/', import.meta.url));
@@ -46,26 +46,16 @@ export async function getRecognizedPoseCatalog() {
   return (await getPoseCatalog()).filter(pose => pose.posePrompt);
 }
 
-function selectedWorkflowPath() {
-  const mode = config.workflow?.mode || 'turbo';
-  if (mode === 'base') return path.join(WORKFLOW_DIR, PRO_WORKFLOW);
-  if (mode === 'custom') return resolveCustomWorkflowPath(config.workflow?.customTemplate);
-  if (mode === 'hybrid' && config.workflow?.scene?.standalone === 'base') return path.join(WORKFLOW_DIR, PRO_WORKFLOW);
-  return path.join(WORKFLOW_DIR, ACTIVE_WORKFLOW);
-}
-
 export async function photoStudioCapability() {
-  if ((config.comfyui.imageProvider || 'comfyui') !== 'comfyui') {
-    return { available: false, engine: 'Anima', error: '照相馆使用默认 Anima 工作流，请先将图片提供商切换为 ComfyUI。' };
-  }
+  const { profile, connection } = resolveProfile({ requireComfy: true });
   try {
-    const workflowPath = selectedWorkflowPath();
-    if (!workflowPath) throw new Error('当前自定义工作流不存在');
-    const workflow = await fs.readFile(workflowPath, 'utf8');
-    if (!/anima_(?:base|turbo)/i.test(workflow)) throw new Error('当前默认工作流未检测到 Anima 模型');
-    const response = await fetch(`${config.comfyui.url}/queue`, { signal: AbortSignal.timeout(5000) });
+    const file = workflowPath(profile.workflow);
+    if (!file) throw new Error('当前 ComfyUI 配置的工作流不存在');
+    const workflow = await fs.readFile(file, 'utf8');
+    if (!/anima_(?:base|turbo)/i.test(workflow)) throw new Error('当前 ComfyUI 配置未检测到 Anima 模型');
+    const response = await fetch(`${connection.url}/queue`, { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(`ComfyUI HTTP ${response.status}`);
-    return { available: true, engine: `Anima · ${config.workflow?.mode || 'turbo'}`, error: null };
+    return { available: true, engine: `Anima · ${profile.name}`, error: null };
   } catch (error) {
     return { available: false, engine: 'Anima', error: `默认 Anima 暗房未就绪：${error.message}` };
   }
@@ -302,6 +292,7 @@ export function createPhotoStudioService({
       notify(snapshot.id);
       const result = await render(snapshot.prompt, {
         promptScene: 'standalone',
+        requireComfy: true,
         alreadyPrepared: true,
         artist: config.comfyui.momentsArtist ?? config.comfyui.artist,
         // The workflow merges shared triggers independently of AI rewriting.

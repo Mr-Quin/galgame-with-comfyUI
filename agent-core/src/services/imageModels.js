@@ -1,108 +1,25 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import { config } from '../config.js';
 import { IMAGE_PROMPT_RULE, PROSE_IMAGE_PROMPT_RULE, LAYOUT_IMAGE_PROMPT_RULE } from '../builtinRules.js';
-import { ACTIVE_WORKFLOW, PRO_WORKFLOW, resolveCustomWorkflowPath } from './workflowTemplates.js';
-import { IMAGE_ROUTE_PURPOSES, isRoutePurpose } from './imagePurposes.js';
-import { normalizeImageProvider } from './imageServiceHealth.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
-const BASE_WORKFLOW_PATH = path.join(WORKFLOW_DIR, ACTIVE_WORKFLOW);
-const PRO_WORKFLOW_PATH = path.join(WORKFLOW_DIR, PRO_WORKFLOW);
+import { resolveProfile, workflowPath } from './imageSetup.js';
 
 export const IMAGE_FAMILIES = Object.freeze({
   tag_hybrid: {
     rule: IMAGE_PROMPT_RULE,
-    pipeline: { ragTags: true, countTags: true, escapeParens: true, lora: true, hires: true, globalPrompts: true },
+    pipeline: { ragTags: true, countTags: true, escapeParens: true, lora: true, hires: true },
   },
   prose: {
     rule: PROSE_IMAGE_PROMPT_RULE,
-    pipeline: { ragTags: false, countTags: false, escapeParens: false, lora: false, hires: false, globalPrompts: false },
+    pipeline: { ragTags: false, countTags: false, escapeParens: false, lora: false, hires: false },
   },
   layout_json: {
     rule: LAYOUT_IMAGE_PROMPT_RULE,
-    pipeline: { ragTags: false, countTags: false, escapeParens: false, lora: false, hires: false, globalPrompts: false },
+    pipeline: { ragTags: false, countTags: false, escapeParens: false, lora: false, hires: false },
   },
 });
 
 const PIPELINE_KEYS = Object.keys(IMAGE_FAMILIES.tag_hybrid.pipeline);
 const MOSS_SIZE = { multiple: 16, minPixels: 1024 * 1024 };
-
-let lastUsedWorkflowMode = (config.workflow?.mode === 'base') ? 'base' : 'turbo';
-
-export function getLastWorkflowMode() {
-  return lastUsedWorkflowMode;
-}
-
-export function workflowModeForPath(wfPath) {
-  const name = path.basename(wfPath);
-  if (name === PRO_WORKFLOW) return 'base';
-  if (name === ACTIVE_WORKFLOW) return 'turbo';
-  return name;
-}
-
-export function recordWorkflowUse(wfPath) {
-  lastUsedWorkflowMode = workflowModeForPath(wfPath);
-  return lastUsedWorkflowMode;
-}
-
-/**
- * 根据全局模式和场景选择工作流文件
- * @param {'chat'|'group'|'portrait'|'moments'|'events'|'schedule'|'mailbox'|'sticker'} [scene]
- * @returns {string} 工作流文件路径
- */
-export function resolveWorkflowPath(scene) {
-  const mode = config.workflow?.mode || 'turbo';
-  if (mode === 'turbo') return BASE_WORKFLOW_PATH;
-  if (mode === 'base') return PRO_WORKFLOW_PATH;
-
-  // custom: 全局自定义工作流；文件缺失时回退 turbo，保证生图不中断
-  if (mode === 'custom') {
-    const custom = resolveCustomWorkflowPath(config.workflow?.customTemplate);
-    if (custom) return custom;
-    console.warn(`[imageSkill] Custom workflow "${config.workflow?.customTemplate || ''}" not found, falling back to turbo`);
-    return BASE_WORKFLOW_PATH;
-  }
-
-  // hybrid: 根据场景选择
-  if (mode === 'hybrid' && scene) {
-    const scenePref = config.workflow.scene?.[scene] || 'turbo';
-    return scenePref === 'base' ? PRO_WORKFLOW_PATH : BASE_WORKFLOW_PATH;
-  }
-  // hybrid + 无 scene: 沿用上一次实际使用的模式
-  return lastUsedWorkflowMode === 'base' ? PRO_WORKFLOW_PATH : BASE_WORKFLOW_PATH;
-}
-
-function routeTargetPath(target) {
-  if (target === 'turbo') return BASE_WORKFLOW_PATH;
-  if (target === 'base') return PRO_WORKFLOW_PATH;
-  return resolveCustomWorkflowPath(target);
-}
-
-/**
- * The purpose a request is routed by. A request that opts out of scene-based
- * workflow selection (workflowScene: null) is never routed.
- */
-export function routePurpose({ purpose, scene, workflowScene } = {}) {
-  if (workflowScene === null) return null;
-  const value = purpose ?? scene;
-  return isRoutePurpose(value) ? value : null;
-}
-
-export function routedWorkflowPath(purpose) {
-  const routes = config.workflow?.routes || {};
-  for (let key = purpose; key; key = IMAGE_ROUTE_PURPOSES[key]) {
-    const target = routes[key];
-    if (!target) continue;
-    const resolved = routeTargetPath(target);
-    if (resolved) return resolved;
-    console.warn(`[imageModels] Route ${key} → ${target} not found, using the workflow mode instead`);
-    return null;
-  }
-  return null;
-}
 
 function graphNodes(graph) {
   if (Array.isArray(graph?.nodes)) {
@@ -118,34 +35,26 @@ export function detectFamily(graph) {
   return moss ? 'prose' : 'tag_hybrid';
 }
 
-function stringField(value) {
-  return typeof value === 'string' ? value : undefined;
-}
-
 function readSidecar(wfPath) {
   const sidecarPath = wfPath.replace(/\.json$/i, '.profile.json');
-  if (sidecarPath === wfPath || !fs.existsSync(sidecarPath)) return { sidecar: null, sidecarPath, mtime: 0 };
+  if (sidecarPath === wfPath || !fs.existsSync(sidecarPath)) return { sidecar: null, mtime: 0 };
   const mtime = fs.statSync(sidecarPath).mtimeMs;
   try {
     const sidecar = JSON.parse(fs.readFileSync(sidecarPath, 'utf8'));
-    return { sidecar: sidecar && typeof sidecar === 'object' && !Array.isArray(sidecar) ? sidecar : null, sidecarPath, mtime };
+    return { sidecar: sidecar && typeof sidecar === 'object' && !Array.isArray(sidecar) ? sidecar : null, mtime };
   } catch (err) {
     console.warn(`[imageModels] Ignoring invalid ${path.basename(sidecarPath)}: ${err.message}`);
-    return { sidecar: null, sidecarPath, mtime };
+    return { sidecar: null, mtime };
   }
 }
 
-function buildProfile(wfPath, graph, sidecar) {
+function buildTraits(wfPath, graph, sidecar, familyOverride) {
   const detected = detectFamily(graph);
-  const family = IMAGE_FAMILIES[sidecar?.family] ? sidecar.family : detected;
+  const chosen = IMAGE_FAMILIES[familyOverride] ? familyOverride : sidecar?.family;
+  const family = IMAGE_FAMILIES[chosen] ? chosen : detected;
   const pipeline = { ...IMAGE_FAMILIES[family].pipeline };
   for (const key of PIPELINE_KEYS) {
     if (typeof sidecar?.pipeline?.[key] === 'boolean') pipeline[key] = sidecar.pipeline[key];
-  }
-  const defaults = {};
-  for (const key of ['artist', 'quality', 'negative']) {
-    const value = stringField(sidecar?.defaults?.[key]);
-    if (value !== undefined) defaults[key] = value;
   }
   let size = detected === 'prose' ? { ...MOSS_SIZE } : null;
   if (sidecar?.size && typeof sidecar.size === 'object') {
@@ -154,60 +63,57 @@ function buildProfile(wfPath, graph, sidecar) {
     size = multiple || minPixels ? { multiple: multiple || 1, minPixels: minPixels || 0 } : null;
   }
   return {
-    file: path.basename(wfPath),
+    file: wfPath ? path.basename(wfPath) : null,
     family,
     pipeline,
-    defaults,
     size,
-    rule: stringField(sidecar?.rule)?.trim() || '',
+    rule: typeof sidecar?.rule === 'string' ? sidecar.rule.trim() : '',
   };
 }
 
-const TAG_PROFILE = Object.freeze({
-  file: null, family: 'tag_hybrid', pipeline: IMAGE_FAMILIES.tag_hybrid.pipeline, defaults: {}, size: null, rule: '',
+export const TAG_TRAITS = Object.freeze({
+  file: null, family: 'tag_hybrid', pipeline: IMAGE_FAMILIES.tag_hybrid.pipeline, size: null, rule: '',
 });
 
-const profileCache = new Map();
+const traitsCache = new Map();
 
 /**
- * The model profile of a workflow file: its prompt family, pipeline switches,
- * defaults, size rules and extra rule text. An optional `<name>.profile.json`
- * next to the workflow overrides what is detected from the graph.
+ * What the app needs to know about a workflow file: how its prompt is written,
+ * which pipeline steps apply and how its size is rounded. Detected from the
+ * graph, with an optional `<name>.profile.json` beside the workflow and the
+ * profile's own family choice taking precedence.
  */
-export function workflowProfile(wfPath) {
-  if (!wfPath || !fs.existsSync(wfPath)) return { ...TAG_PROFILE, file: wfPath ? path.basename(wfPath) : null };
+export function workflowTraits(wfPath, family = 'auto') {
+  if (!wfPath || !fs.existsSync(wfPath)) return { ...TAG_TRAITS, file: wfPath ? path.basename(wfPath) : null };
   const mtime = fs.statSync(wfPath).mtimeMs;
   const { sidecar, mtime: sidecarMtime } = readSidecar(wfPath);
-  const cached = profileCache.get(wfPath);
-  if (cached && cached.mtime === mtime && cached.sidecarMtime === sidecarMtime) return cached.profile;
+  const key = `${wfPath}|${family}`;
+  const cached = traitsCache.get(key);
+  if (cached && cached.mtime === mtime && cached.sidecarMtime === sidecarMtime) return cached.traits;
   let graph = null;
   try {
     graph = JSON.parse(fs.readFileSync(wfPath, 'utf8'));
   } catch {
     graph = null;
   }
-  const profile = buildProfile(wfPath, graph, sidecar);
-  profileCache.set(wfPath, { mtime, sidecarMtime, profile });
-  return profile;
+  const traits = buildTraits(wfPath, graph, sidecar, family);
+  traitsCache.set(key, { mtime, sidecarMtime, traits });
+  return traits;
 }
 
-export function graphProfile(graph) {
-  return buildProfile('', graph, null);
+export function graphTraits(graph) {
+  return buildTraits('', graph, null);
 }
 
 /**
- * Resolve, before any prompt is written, which provider, workflow and model
- * profile a request will use. An explicit route always means ComfyUI.
+ * Resolve, before any prompt is written, which profile, connection and
+ * workflow a request will use. NovelAI profiles write tag prompts.
  */
 export function resolveImageRoute(opts = {}) {
-  const purpose = routePurpose(opts);
-  const routed = purpose ? routedWorkflowPath(purpose) : null;
-  const provider = routed ? 'comfyui' : normalizeImageProvider(opts.imageProvider ?? config.comfyui.imageProvider);
-  if (provider !== 'comfyui') return { purpose, provider, wfPath: null, profile: TAG_PROFILE };
-  const custom = opts.customWorkflow ? path.join(WORKFLOW_DIR, opts.customWorkflow) : null;
-  const workflowScene = opts.workflowScene !== undefined ? opts.workflowScene : opts.scene;
-  const wfPath = custom && fs.existsSync(custom) ? custom : (routed || resolveWorkflowPath(workflowScene));
-  return { purpose, provider, wfPath, profile: workflowProfile(wfPath) };
+  const { purpose, profile, connection, provider } = resolveProfile(opts);
+  if (provider !== 'comfyui') return { purpose, provider, profile, connection, wfPath: null, traits: TAG_TRAITS };
+  const wfPath = workflowPath(profile.workflow);
+  return { purpose, provider, profile, connection, wfPath, traits: workflowTraits(wfPath, profile.family) };
 }
 
 /**
@@ -215,11 +121,11 @@ export function resolveImageRoute(opts = {}) {
  * get the original rule object unchanged.
  */
 export function getImagePromptRule(purpose, opts = {}) {
-  const { profile } = resolveImageRoute({ ...opts, purpose, scene: opts.scene ?? purpose });
-  if (profile.family === 'tag_hybrid' && !profile.rule) return IMAGE_PROMPT_RULE;
-  const base = IMAGE_FAMILIES[profile.family].rule;
-  if (!profile.rule) return base;
-  return { ...base, rule_content: `${base.rule_content}\n${profile.rule}` };
+  const { traits } = resolveImageRoute({ ...opts, purpose, scene: opts.scene ?? purpose });
+  if (traits.family === 'tag_hybrid' && !traits.rule) return IMAGE_PROMPT_RULE;
+  const base = IMAGE_FAMILIES[traits.family].rule;
+  if (!traits.rule) return base;
+  return { ...base, rule_content: `${base.rule_content}\n${traits.rule}` };
 }
 
 export function fitImageSize(width, height, size) {

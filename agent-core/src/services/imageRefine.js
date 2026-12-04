@@ -34,7 +34,8 @@ import {
   HIRES_WORKFLOW, HIRES_ADVANCED_WORKFLOW, ACTIVE_WORKFLOW, PRO_WORKFLOW, autoRestoreMissing,
   resolveCustomWorkflowPath,
 } from './workflowTemplates.js';
-import { graphProfile, workflowProfile } from './imageModels.js';
+import { graphTraits, workflowTraits } from './imageModels.js';
+import { getConnection, resolveProfile } from './imageSetup.js';
 import { injectLoraNodes, NODE_TITLES, findNegativeEncodeNode } from './imageSkill.js';
 import { attachPngWorkflow, encodeImageWithWorkflow, getWorkflowPromptFields, readImageWorkflow } from './imageWorkflowMetadata.js';
 import { loraTriggerEntries } from './imageLoraProvenance.js';
@@ -46,16 +47,12 @@ const PROMPT_PLACEHOLDER = '请输入画面描述';
 
 function hiresPath() { return path.join(WORKFLOW_DIR, config.comfyui.hiresWorkflowMode === 'advanced' ? HIRES_ADVANCED_WORKFLOW : HIRES_WORKFLOW); }
 
-/**
- * 与 imageSkill.resolveWorkflowPath 一致的模式兜底：无记录时按全局模式 + 场景映射。
- * 返回 'base' | 'turbo' | 自定义工作流文件名。
- */
+/** The workflow a request for this scene would use today, for images that recorded none. */
 function fallbackModeForScene(scene) {
-  const mode = config.workflow?.mode || 'turbo';
-  if (mode === 'turbo' || mode === 'base') return mode;
-  if (mode === 'custom') return config.workflow?.customTemplate || 'turbo';
-  const scenePref = config.workflow?.scene?.[scene] || 'turbo';
-  return scenePref === 'base' ? 'base' : 'turbo';
+  const { workflow } = resolveProfile({ workflowScene: scene ?? null, requireComfy: true }).profile;
+  if (workflow === PRO_WORKFLOW) return 'base';
+  if (workflow === ACTIVE_WORKFLOW) return 'turbo';
+  return workflow;
 }
 
 /** 把模式值（'turbo' | 'base' | 自定义文件名）解析为工作流绝对路径 */
@@ -90,9 +87,9 @@ function loadSourceWorkflow({ sourceMode, customWorkflow, scene } = {}) {
 
 function sourceProfile({ customWorkflow, sourceMode, embedded }) {
   const file = [customWorkflow, sourceMode].find(name => name && resolveCustomWorkflowPath(name));
-  if (file) return workflowProfile(resolveCustomWorkflowPath(file));
+  if (file) return workflowTraits(resolveCustomWorkflowPath(file));
   const graph = embedded?.prompt || embedded?.workflow;
-  return graph ? graphProfile(graph) : { pipeline: { hires: true } };
+  return graph ? graphTraits(graph) : { pipeline: { hires: true } };
 }
 
 export function getHiresImagePrompts(snapshot) {
@@ -362,10 +359,16 @@ export async function flattenTransparentOnWhite(buffer) {
  * @returns {Promise<{success: boolean, wfPath: string, filename: string}>}
  */
 export async function refineImage(options) {
-  const health = captureLocalComfyHealth();
+  const sourceBuf = options.buffer || (options.filePath ? fs.readFileSync(options.filePath) : null);
+  if (!sourceBuf) throw new Error('filePath or buffer is required');
+  const embedded = options.sourceWorkflow ?? await readImageWorkflow(sourceBuf);
+  // Refine where the image was made, so the source workflow's models are there.
+  const connection = getConnection(embedded?.workflow?.extra?.linsheConnectionId)
+    ?? resolveProfile({ workflowScene: options.workflowScene !== undefined ? options.workflowScene : options.scene ?? null, requireComfy: true }).connection;
+  const health = captureLocalComfyHealth(connection);
   if (health?.connected === false) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
   try {
-    return await refineImageOnComfy(options);
+    return await refineImageOnComfy({ ...options, buffer: sourceBuf, sourceWorkflow: embedded, connection });
   } catch (err) {
     if (reportComfyConnectionFailure(health, err)) throw new Error(IMAGE_SERVICE_UNAVAILABLE);
     throw err;
@@ -374,11 +377,11 @@ export async function refineImage(options) {
 
 async function refineImageOnComfy({
   filePath, outPath, promptText, artist, loras, customWorkflow, sourceMode, sourceWorkflow, scene, workflowScene, onProgress,
-  buffer, ext, output = 'file',
+  buffer, ext, output = 'file', connection,
 }) {
   const sourceBuf = buffer || (filePath ? fs.readFileSync(filePath) : null);
   if (!sourceBuf) throw new Error('filePath or buffer is required');
-  const embedded = sourceWorkflow ?? await readImageWorkflow(sourceBuf);
+  const embedded = sourceWorkflow;
   if (!sourceProfile({ customWorkflow, sourceMode, embedded }).pipeline.hires) {
     throw new Error('这张图片的生图模型不支持 HiresFix');
   }
@@ -387,7 +390,7 @@ async function refineImageOnComfy({
   const fileExt = (ext || (filePath ? path.extname(filePath) : '') || '.png').toLowerCase();
   const uploadBuf = await flattenTransparentOnWhite(sourceBuf);
   const uploadExt = uploadBuf === sourceBuf ? fileExt : '.png'; // 垫白后是 PNG 字节，扩展名跟着换
-  const uploadFilename = await uploadImage(uploadBuf, `linshe-hires-${Date.now()}-${Math.random().toString(36).slice(2, 6)}${uploadExt}`);
+  const uploadFilename = await uploadImage(uploadBuf, `linshe-hires-${Date.now()}-${Math.random().toString(36).slice(2, 6)}${uploadExt}`, { connection });
   console.log(`[imageRefine] Uploaded source image to ComfyUI: ${uploadFilename} (${(uploadBuf.length / 1024).toFixed(0)}KB)`);
 
   const { wf } = buildHiresWorkflow(promptText, {
@@ -395,7 +398,7 @@ async function refineImageOnComfy({
   });
 
   if (onProgress) onProgress({ stage: 'submitting' });
-  const result = await submitWorkflow(wf, onProgress);
+  const result = await submitWorkflow(wf, onProgress, undefined, { connection });
   if (!result.images || result.images.length === 0) {
     throw new Error('ComfyUI 未返回细化结果');
   }

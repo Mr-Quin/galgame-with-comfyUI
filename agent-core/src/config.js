@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
 import { randomUUID } from 'node:crypto';
-import { normalizeNovelaiFormat, normalizeNovelaiKey } from './services/novelaiClient.js';
+import { normalizeNovelaiFormat } from './services/novelaiClient.js';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -9,7 +9,6 @@ import { setSetting, setSettings, getSetting, GLOBAL_LORA_PRESETS_KEY, GLOBAL_LO
 import { enabledGlobalLoras, loraLibraryFields, loraModelFields, loraPathKey } from './utils/globalLora.js';
 import { notifyWeatherSourceChange } from './services/weatherSource.js';
 import { defaultMaxTokens, isValidMaxTokens, MAGPIE_PRESET } from './llm/modelCapabilities.js';
-import { isRoutePurpose, isRouteTarget } from './services/imagePurposes.js';
 import { parseServiceAccount, normalizeVertexRegion } from './llm/vertex-client.js';
 import { FOREGROUND_FEATURE_IDS, LLM_MODULES } from './llm/featureCatalog.js';
 import { LEGACY_FAST_MODULE_IDS } from './llm/legacyRouting.js';
@@ -312,21 +311,19 @@ defaultTimeoutMs: parseInt(process.env.VECTOR_DEFAULT_TIMEOUT_MS, 10) || 120000,
     enabled: false,
     type: 'oxipng',   // 'oxipng' | 'avif'
   },
+  // Settings from before image profiles existed; read once when the image setup is first built.
   workflow: {
-    mode: 'turbo',     // 'base' | 'turbo' | 'hybrid' | 'custom'
-    // mode === 'custom' 时使用的工作流文件名（位于 workflow/ 目录，如 制图工作流-pro-yinyue.json）
-    // 文件缺失时自动回退 turbo，不会导致生图失败
+    mode: 'turbo',
     customTemplate: '',
-    scene: {           // hybrid 模式下的场景→工作流映射
+    scene: {
       chat: 'turbo',
       group: 'base',
       moments: 'base',
       events: 'base',
       schedule: 'base',
       mailbox: 'base',
-      town: 'turbo',   // AI 小镇像素素材
+      town: 'turbo',
     },
-    // 用途 → 工作流（'turbo' | 'base' | workflow/ 下的文件名），对所有模式生效；空对象表示全部跟随模式
     routes: {},
   },
   user: {
@@ -379,93 +376,7 @@ function persistSettingSync(key, value) {
   }
 }
 
-export function getNovelaiApiKey() {
-  try { return getSetting('novelai_api_key') ?? process.env.NOVELAI_API_KEY ?? ''; }
-  catch { return process.env.NOVELAI_API_KEY || ''; }
-}
-
-export function updateComfyConfig({ artist, width, height, url, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, tlsVerify, qualityPrompt, negativePrompt, imageProvider, novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiModel, novelaiArtist, novelaiWidth, novelaiHeight, novelaiSteps, novelaiSampler, novelaiNoiseSchedule, novelaiGuidance, novelaiQualityPrompt, novelaiNegativePrompt, novelaiApiKey, clearNovelaiApiKey }) {
-  if (imageProvider !== undefined) {
-    const provider = imageProvider === 'novelai' ? 'novelai' : 'comfyui';
-    config.comfyui.imageProvider = provider;
-    persistSettingSync('image_provider', provider);
-  }
-  if (novelaiApiFormat !== undefined) {
-    const value = normalizeNovelaiFormat(novelaiApiFormat);
-    config.comfyui.novelaiApiFormat = value;
-    persistSettingSync('novelai_api_format', value);
-  }
-  if (novelaiProxyUrl !== undefined) {
-    config.comfyui.novelaiProxyUrl = String(novelaiProxyUrl).trim();
-    persistSettingSync('novelai_proxy_url', config.comfyui.novelaiProxyUrl);
-  }
-  if (novelaiUrl !== undefined) {
-    const value = String(novelaiUrl).trim().replace(/\/+$/, '');
-    config.comfyui.novelaiUrl = value;
-    persistSettingSync('novelai_url', value);
-  }
-  if (novelaiModel !== undefined) {
-    const value = String(novelaiModel).trim() || 'nai-diffusion-4-5-full';
-    config.comfyui.novelaiModel = value;
-    persistSettingSync('novelai_model', value);
-  }
-  if (novelaiArtist !== undefined) {
-    const value = String(novelaiArtist).trim();
-    config.comfyui.novelaiArtist = value;
-    persistSettingSync('novelai_artist', value);
-  }
-  if (novelaiWidth !== undefined && novelaiHeight !== undefined) {
-    const parsedWidth = parseInt(novelaiWidth, 10);
-    const parsedHeight = parseInt(novelaiHeight, 10);
-    if (Number.isInteger(parsedWidth) && Number.isInteger(parsedHeight)
-      && parsedWidth >= 64 && parsedHeight >= 64 && parsedWidth <= 4096 && parsedHeight <= 4096) {
-      config.comfyui.novelaiWidth = parsedWidth;
-      config.comfyui.novelaiHeight = parsedHeight;
-      persistSettingSync('novelai_width', config.comfyui.novelaiWidth);
-      persistSettingSync('novelai_height', config.comfyui.novelaiHeight);
-    }
-  }
-  if (novelaiSteps !== undefined) {
-    const value = Math.min(50, Math.max(1, parseInt(novelaiSteps, 10) || 28));
-    config.comfyui.novelaiSteps = value;
-    persistSettingSync('novelai_steps', value);
-  }
-  if (novelaiSampler !== undefined) {
-    const allowed = new Set(['k_euler', 'k_euler_ancestral', 'k_dpm_2', 'k_dpm_2_ancestral', 'k_dpmpp_2m', 'k_dpmpp_2m_sde', 'k_dpmpp_2s_ancestral', 'k_dpmpp_sde', 'ddim', 'ddim_v3']);
-    if (allowed.has(novelaiSampler)) {
-      config.comfyui.novelaiSampler = novelaiSampler;
-      persistSettingSync('novelai_sampler', novelaiSampler);
-    }
-  }
-  if (novelaiNoiseSchedule !== undefined) {
-    const allowed = new Set(['native', 'karras', 'exponential', 'polyexponential']);
-    if (allowed.has(novelaiNoiseSchedule)) {
-      config.comfyui.novelaiNoiseSchedule = novelaiNoiseSchedule;
-      persistSettingSync('novelai_noise_schedule', novelaiNoiseSchedule);
-    }
-  }
-  if (novelaiGuidance !== undefined) {
-    const value = Number(novelaiGuidance);
-    if (Number.isFinite(value)) {
-      config.comfyui.novelaiGuidance = Math.round(Math.min(10, Math.max(0, value)) * 10) / 10;
-      persistSettingSync('novelai_guidance', config.comfyui.novelaiGuidance);
-    }
-  }
-  if (novelaiQualityPrompt !== undefined) {
-    const value = typeof novelaiQualityPrompt === 'string' ? novelaiQualityPrompt.trim() : '';
-    config.comfyui.novelaiQualityPrompt = value;
-    persistSettingSync('novelai_quality_prompt', value);
-  }
-  if (novelaiNegativePrompt !== undefined) {
-    const value = typeof novelaiNegativePrompt === 'string' ? novelaiNegativePrompt.trim() : '';
-    config.comfyui.novelaiNegativePrompt = value;
-    persistSettingSync('novelai_negative_prompt', value);
-  }
-  if (novelaiApiKey !== undefined) {
-    persistSettingSync('novelai_api_key', normalizeNovelaiKey(novelaiApiKey));
-  } else if (clearNovelaiApiKey === true) {
-    persistSettingSync('novelai_api_key', '');
-  }
+export function updateComfyConfig({ artist, width, height, momentsArtist, momentsWidth, momentsHeight, eventArtist, eventWidth, eventHeight, qualityPrompt, negativePrompt }) {
   if (artist !== undefined) { config.comfyui.artist = artist; persistSettingSync('comfy_artist', artist); }
   if (qualityPrompt !== undefined) {
     config.comfyui.qualityPrompt = typeof qualityPrompt === 'string' ? qualityPrompt.trim() : '';
@@ -477,29 +388,12 @@ export function updateComfyConfig({ artist, width, height, url, momentsArtist, m
   }
   if (width !== undefined) { config.comfyui.width = parseInt(width, 10) || config.comfyui.width; persistSettingSync('comfy_width', config.comfyui.width); }
   if (height !== undefined) { config.comfyui.height = parseInt(height, 10) || config.comfyui.height; persistSettingSync('comfy_height', config.comfyui.height); }
-  if (url !== undefined) { const n = String(url).replace(/\/+$/, ''); config.comfyui.url = n; persistEnv('COMFYUI_URL', n); }
   if (momentsArtist !== undefined) { config.comfyui.momentsArtist = momentsArtist; persistSettingSync('comfy_moments_artist', momentsArtist); }
   if (momentsWidth !== undefined) { config.comfyui.momentsWidth = parseInt(momentsWidth, 10) || config.comfyui.momentsWidth; persistSettingSync('comfy_moments_width', config.comfyui.momentsWidth); }
   if (momentsHeight !== undefined) { config.comfyui.momentsHeight = parseInt(momentsHeight, 10) || config.comfyui.momentsHeight; persistSettingSync('comfy_moments_height', config.comfyui.momentsHeight); }
   if (eventArtist !== undefined) { config.comfyui.eventArtist = eventArtist; persistSettingSync('comfy_event_artist', eventArtist); }
   if (eventWidth !== undefined) { config.comfyui.eventWidth = parseInt(eventWidth, 10) || config.comfyui.eventWidth; persistSettingSync('comfy_event_width', config.comfyui.eventWidth); }
   if (eventHeight !== undefined) { config.comfyui.eventHeight = parseInt(eventHeight, 10) || config.comfyui.eventHeight; persistSettingSync('comfy_event_height', config.comfyui.eventHeight); }
-  if (tlsVerify !== undefined) {
-    config.comfyui.tlsVerify = tlsVerify === true || tlsVerify === 'true';
-    persistEnv('COMFYUI_TLS_VERIFY', String(config.comfyui.tlsVerify));
-    if (!config.comfyui.tlsVerify) {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-    } else {
-      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    }
-  }
-  // 有 NovelAI 字段被改动时，把当前值回写进激活中的 NovelAI 配置快照，
-  // 这样在配置面板里改完参数后切换走再切换回来不会丢改动。
-  const touchedNovelai = [novelaiApiFormat, novelaiUrl, novelaiProxyUrl, novelaiModel, novelaiArtist,
-    novelaiWidth, novelaiHeight, novelaiSteps, novelaiSampler, novelaiNoiseSchedule, novelaiGuidance,
-    novelaiQualityPrompt, novelaiNegativePrompt, novelaiApiKey, clearNovelaiApiKey]
-    .some(value => value !== undefined);
-  if (touchedNovelai) syncActiveNovelaiProfile();
   console.log('[config] Image generation settings saved');
 }
 
@@ -1027,70 +921,6 @@ export function updateCompressConfig({ enabled, type }) {
   console.log(`[config] compression: enabled=${config.compression.enabled} type=${config.compression.type}`);
 }
 
-export function updateWorkflowMode(mode) {
-  if (!['base', 'turbo', 'hybrid', 'custom'].includes(mode)) {
-    return { ok: false, error: 'mode must be base, turbo, hybrid, or custom' };
-  }
-  config.workflow.mode = mode;
-  persistSettingSync('workflow_mode', mode);
-  console.log(`[config] workflowMode = ${mode}`);
-  return { ok: true };
-}
-
-/**
- * 设置全局自定义工作流文件名（mode === 'custom' 时生效）
- * 仅接受 workflow/ 目录下的 .json 文件名；传空字符串表示清除。
- */
-export function updateWorkflowCustomTemplate(filename) {
-  if (filename !== undefined && filename !== null && typeof filename !== 'string') {
-    return { ok: false, error: 'customTemplate must be a string' };
-  }
-  const value = typeof filename === 'string' ? filename.trim() : '';
-  config.workflow.customTemplate = value;
-  persistSettingSync('workflow_custom_template', value);
-  console.log(`[config] workflowCustomTemplate = ${value || '(cleared)'}`);
-  return { ok: true };
-}
-
-export function updateWorkflowScene(scene) {
-  if (!scene || typeof scene !== 'object') {
-    return { ok: false, error: 'scene must be an object' };
-  }
-  for (const [k, v] of Object.entries(scene)) {
-    if (['chat', 'group', 'moments', 'events', 'schedule', 'mailbox', 'town'].includes(k) && ['base', 'turbo'].includes(v)) {
-      config.workflow.scene[k] = v;
-    }
-  }
-  persistSettingSync('workflow_scene', JSON.stringify(config.workflow.scene));
-  console.log(`[config] workflowScene =`, config.workflow.scene);
-  return { ok: true };
-}
-
-export function updateWorkflowRoutes(routes) {
-  if (!routes || typeof routes !== 'object' || Array.isArray(routes)) {
-    return { ok: false, error: 'routes must be an object' };
-  }
-  const next = { ...(config.workflow.routes || {}) };
-  for (const [purpose, target] of Object.entries(routes)) {
-    if (!isRoutePurpose(purpose)) return { ok: false, error: `unknown purpose: ${purpose}` };
-    if (target === '' || target === null) {
-      delete next[purpose];
-    } else if (isRouteTarget(target)) {
-      next[purpose] = target;
-    } else {
-      return { ok: false, error: `invalid workflow for ${purpose}` };
-    }
-  }
-  config.workflow.routes = next;
-  persistSettingSync('workflow_routes', JSON.stringify(next));
-  console.log('[config] workflowRoutes =', next);
-  return { ok: true };
-}
-
-export function getWorkflowConfig() {
-  return { ...config.workflow, routes: { ...(config.workflow.routes || {}) } };
-}
-
 export function updateWeatherConfig(city) {
   notifyWeatherSourceChange(config.weather.city, city);
   config.weather.city = city;
@@ -1379,237 +1209,3 @@ export function syncActiveLlmProfile() {
   writeProfilesToDb(profiles);
 }
 
-// ── NovelAI 多配置 Profile 管理 ──
-//
-// 存 DB（system_settings.novelai_profiles），一份快照＝整套 NovelAI 生图参数：
-// 接口协议 / 地址 / 代理 / 模型 / 画师串 / 分辨率 / 采样参数 / 提示词 / API Key。
-// 生效配置始终是 config.comfyui 的 novelai* 字段（各字段仍按单键持久化），
-// 切换＝把快照写回这些字段；编辑这些字段时自动回写激活中的快照。
-
-function readNovelaiProfilesFromDb() {
-  try {
-    const raw = getSetting('novelai_profiles');
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-
-function writeNovelaiProfilesToDb(profiles) {
-  persistSettingSync('novelai_profiles', JSON.stringify(profiles));
-}
-
-/** 当前生效的 NovelAI 参数快照（不含 id / name / 密钥） */
-function snapshotNovelaiSettings() {
-  return {
-    apiFormat: normalizeNovelaiFormat(config.comfyui.novelaiApiFormat),
-    url: config.comfyui.novelaiUrl || '',
-    proxyUrl: config.comfyui.novelaiProxyUrl || '',
-    model: config.comfyui.novelaiModel || 'nai-diffusion-4-5-full',
-    artist: config.comfyui.novelaiArtist ?? '',
-    width: config.comfyui.novelaiWidth,
-    height: config.comfyui.novelaiHeight,
-    steps: config.comfyui.novelaiSteps,
-    sampler: config.comfyui.novelaiSampler,
-    noiseSchedule: config.comfyui.novelaiNoiseSchedule,
-    guidance: config.comfyui.novelaiGuidance,
-    qualityPrompt: config.comfyui.novelaiQualityPrompt ?? '',
-    negativePrompt: config.comfyui.novelaiNegativePrompt ?? '',
-  };
-}
-
-function publicNovelaiProfile(profile) {
-  const { apiKey: _apiKey, ...rest } = profile;
-  return { ...rest, ...maskApiKey(profile.apiKey) };
-}
-
-function newNovelaiProfileId() {
-  return `np_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
-
-/** 首次使用时用当前配置生成「默认配置」，保证界面上永远有一套生效中的配置 */
-function ensureNovelaiProfiles() {
-  const profiles = readNovelaiProfilesFromDb();
-  if (profiles.length > 0) return profiles;
-  const profile = {
-    id: newNovelaiProfileId(),
-    name: '默认配置',
-    ...snapshotNovelaiSettings(),
-    apiKey: normalizeNovelaiKey(getNovelaiApiKey()),
-    createdAt: new Date().toISOString(),
-  };
-  const next = [profile];
-  writeNovelaiProfilesToDb(next);
-  persistSettingSync('active_novelai_profile_id', profile.id);
-  return next;
-}
-
-export function getNovelaiProfiles() {
-  return ensureNovelaiProfiles().map(publicNovelaiProfile);
-}
-
-export function getActiveNovelaiProfileId() {
-  try { return getSetting('active_novelai_profile_id') || null; } catch { return null; }
-}
-
-/** 新增配置：默认复制当前生效的整套配置（含 API Key） */
-export function addNovelaiProfile(name) {
-  const label = String(name || '').trim();
-  if (!label) return { ok: false, error: '请填写配置名称' };
-  const profiles = ensureNovelaiProfiles();
-  const profile = {
-    id: newNovelaiProfileId(),
-    name: label,
-    ...snapshotNovelaiSettings(),
-    apiKey: normalizeNovelaiKey(getNovelaiApiKey()),
-    createdAt: new Date().toISOString(),
-  };
-  profiles.push(profile);
-  writeNovelaiProfilesToDb(profiles);
-  return { ok: true, profile: publicNovelaiProfile(profile) };
-}
-
-/** 把快照写回生效字段；走 updateComfyConfig 以复用同一套校验与持久化 */
-function _applyNovelaiProfile(profile) {
-  if (!profile) return;
-  // 先落密钥：updateComfyConfig 末尾会把当前生效值回写进激活快照，
-  // 顺序反了会把上一套的密钥写进刚切过来的这一套。
-  persistSettingSync('novelai_api_key', normalizeNovelaiKey(profile.apiKey || ''));
-  updateComfyConfig({
-    novelaiApiFormat: profile.apiFormat,
-    novelaiUrl: profile.url,
-    novelaiProxyUrl: profile.proxyUrl,
-    novelaiModel: profile.model,
-    novelaiArtist: profile.artist,
-    novelaiWidth: profile.width,
-    novelaiHeight: profile.height,
-    novelaiSteps: profile.steps,
-    novelaiSampler: profile.sampler,
-    novelaiNoiseSchedule: profile.noiseSchedule,
-    novelaiGuidance: profile.guidance,
-    novelaiQualityPrompt: profile.qualityPrompt,
-    novelaiNegativePrompt: profile.negativePrompt,
-  });
-}
-
-export function activateNovelaiProfile(id) {
-  const profiles = readNovelaiProfilesFromDb();
-  const profile = profiles.find(p => p.id === id);
-  if (!profile) return { ok: false, error: '配置不存在' };
-  persistSettingSync('active_novelai_profile_id', id);
-  _applyNovelaiProfile(profile);
-  return { ok: true };
-}
-
-/** 编辑生效参数后回写激活中的快照（幂等；没有激活配置时不做任何事） */
-export function syncActiveNovelaiProfile() {
-  const activeId = getActiveNovelaiProfileId();
-  if (!activeId) return;
-  const profiles = readNovelaiProfilesFromDb();
-  const idx = profiles.findIndex(p => p.id === activeId);
-  if (idx === -1) return;
-  profiles[idx] = {
-    ...profiles[idx],
-    ...snapshotNovelaiSettings(),
-    apiKey: normalizeNovelaiKey(getNovelaiApiKey()),
-  };
-  writeNovelaiProfilesToDb(profiles);
-}
-
-export function deleteNovelaiProfile(id) {
-  let profiles = readNovelaiProfilesFromDb();
-  if (profiles.length <= 1) return { ok: false, error: '不可删除最后一套配置' };
-  const target = profiles.find(p => p.id === id);
-  if (!target) return { ok: false, error: '配置不存在' };
-  const activeId = getActiveNovelaiProfileId();
-  profiles = profiles.filter(p => p.id !== id);
-  writeNovelaiProfilesToDb(profiles);
-  if (activeId === id) {
-    persistSettingSync('active_novelai_profile_id', profiles[0].id);
-    _applyNovelaiProfile(profiles[0]);
-  }
-  return { ok: true };
-}
-
-/**
- * 项目初始化时自动检测工作流模式（仅执行一次）
- *
- * 读取 launcher_config.json → comfyui_exe → 推导 ComfyUI/models/diffusion_models 目录：
- *   - 含 anima_turboV10 → 保持 turbo（默认即 turbo，无需操作）
- *   - 含 anima_baseV10（且无 turbo）→ 切换到 base
- *   - 目录不存在 / 无匹配模型 → 不操作
- *
- * 用 DB 标记位 workflow_mode_auto_detected 保证"仅首次检测一次"：
- *   - 路径找不到时不标记（给用户装好 ComfyUI 后重启再检测的机会）
- *   - 一旦成功读到 diffusion_models 目录就标记，后续重启永久跳过
- *   - 用户在设置页手动切换的模式不会被覆盖
- *
- * 必须在 getDb()（loadSystemSettings 已把 DB 配置加载进内存）之后调用。
- */
-export function autoDetectWorkflowMode() {
-  const MARKER_KEY = 'workflow_mode_auto_detected';
-  if (getSetting(MARKER_KEY) === 'true') {
-    // 已检测过，不再自动干预
-    return { skipped: true, reason: 'already_detected' };
-  }
-
-  // 用户显式选择自定义工作流时，自动检测不干预（也不标记，便于日后改回 turbo/base 时仍能自动检测）
-  if (config.workflow?.mode === 'custom') {
-    return { skipped: true, reason: 'explicit_custom_mode' };
-  }
-
-  try {
-    // 推导项目根目录：config.js 位于 agent-core/src/，往上两级到项目根（launcher_config.json 所在）
-    const projectRoot = resolve(__dirname, '..', '..');
-    const launcherConfigPath = resolve(projectRoot, 'launcher_config.json');
-
-    if (!fs.existsSync(launcherConfigPath)) {
-      return { skipped: true, reason: 'launcher_config_not_found' };
-    }
-
-    const launcherConfig = JSON.parse(fs.readFileSync(launcherConfigPath, 'utf-8'));
-    const comfyuiExe = launcherConfig.comfyui_exe;
-    if (!comfyuiExe) {
-      return { skipped: true, reason: 'comfyui_exe_not_configured' };
-    }
-
-    // comfyui_exe 是启动器 exe 路径，其所在目录即为 ComfyUI 安装根目录
-    const comfyuiRoot = dirname(comfyuiExe);
-    const diffusionModelsDir = resolve(comfyuiRoot, 'ComfyUI', 'models', 'diffusion_models');
-
-    if (!fs.existsSync(diffusionModelsDir)) {
-      // 路径不存在 → 不操作也不标记，下次启动再试
-      return { skipped: true, reason: 'diffusion_models_dir_not_found' };
-    }
-
-    // 扫描目录下的模型文件（不递归，仅顶层）
-    const entries = fs.readdirSync(diffusionModelsDir, { withFileTypes: true });
-    const modelFiles = entries
-      .filter(e => e.isFile())
-      .map(e => e.name.toLowerCase());
-
-    const hasTurbo = modelFiles.some(n => n.includes('anima_turbo'));
-    const hasBase = modelFiles.some(n => n.includes('anima_base'));
-
-    // 成功读到目录 → 标记已检测，后续不再自动干预
-    setSetting(MARKER_KEY, 'true');
-
-    if (hasTurbo) {
-      // 有 turbo 保持 turbo（默认即 turbo，无需改）
-      console.log('[config] autoDetectWorkflowMode: found anima_turboV10, keep turbo');
-      return { detected: true, mode: 'turbo', changed: false };
-    }
-    if (hasBase) {
-      // 有 base 无 turbo → 切换到 base
-      config.workflow.mode = 'base';
-      persistSettingSync('workflow_mode', 'base');
-      console.log('[config] autoDetectWorkflowMode: found anima_baseV10 (no turbo), switch to base');
-      return { detected: true, mode: 'base', changed: true };
-    }
-
-    // 目录存在但无匹配模型 → 不操作，但已标记（避免每次启动都扫描）
-    console.log('[config] autoDetectWorkflowMode: no anima_turbo/base model found, keep current mode');
-    return { detected: true, changed: false, reason: 'no_matching_model' };
-  } catch (err) {
-    console.warn('[config] autoDetectWorkflowMode failed:', err.message);
-    return { skipped: true, reason: 'error', error: err.message };
-  }
-}

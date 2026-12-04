@@ -22,8 +22,7 @@ export function reserveProactiveImage(db, character, saved, motive) {
     imageConfig: {
       ...captureImageGenerationConfig('moments', 'moments'),
       scene: 'moments', promptScene: 'proactive', priority: 'low',
-      imageProvider: config.comfyui.imageProvider,
-      artist: config.comfyui.imageProvider === 'novelai' ? config.comfyui.novelaiArtist : config.comfyui.artist,
+      artist: config.comfyui.artist,
       width: config.comfyui.momentsWidth, height: config.comfyui.momentsHeight,
     },
   };

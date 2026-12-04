@@ -800,7 +800,7 @@ async function startImageEditTask(action, url, edits) {
         if (params.charLoras?.length > 0) genOpts.loras = params.charLoras;
         if (params.characterLoraActors) genOpts.characterLoraActors = params.characterLoraActors;
         if (edited) {
-          genOpts.imageProvider = 'comfyui';
+          genOpts.requireComfy = true;
           genOpts.normalizeComfyCountTags = false;
         }
         if (params.charCustomWorkflow) genOpts.customWorkflow = params.charCustomWorkflow;
@@ -1111,14 +1111,9 @@ router.post('/delete-batch', (req, res) => {
   res.json({ success: true, deleted, failed: failedItems.length, failedItems: failedItems.slice(0, 20) });
 });
 
-// POST /api/images/provider-health — 检查当前编辑中的图像服务
-router.post('/provider-health', async (req, res) => {
-  res.json(await checkImageProviderConnection(req.body || {}));
-});
-
 // GET /api/images/comfyui-health — 保留旧接口，同时检查当前选中的图像服务
 router.get('/comfyui-health', async (req, res) => {
-  res.json(await checkImageProviderConnection({ provider: config.comfyui.imageProvider }));
+  res.json(await checkImageProviderConnection());
 });
 
 // GET /api/images/service-status — 后台持续探测得到的图片服务可用状态

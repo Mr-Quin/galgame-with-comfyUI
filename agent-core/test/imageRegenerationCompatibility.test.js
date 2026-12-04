@@ -14,7 +14,9 @@ globalThis.fetch = async () => { throw new Error('test forbids network'); };
 const { guiToApi, apiToGui } = await import('../src/services/comfyClient.js');
 const imageSkill = await import('../src/services/imageSkill.js');
 const { config } = await import('../src/config.js');
-const { compileLayoutPrompt, fitImageSize, workflowProfile } = await import('../src/services/imageModels.js');
+const { compileLayoutPrompt, fitImageSize, workflowTraits } = await import('../src/services/imageModels.js');
+const { applyWorkflowParams } = await import('../src/services/workflowParams.js');
+const { loraTriggerEntries } = await import('../src/services/imageLoraProvenance.js');
 
 const globals = [{ path: 'style.safetensors', weight: 0.4, triggerWord: 'style_tag' }];
 const characters = [{ path: 'a.safetensors', weight: 0.8, triggerWord: 'char_a' }, { path: 'b.safetensors', weight: 0.9, triggerWord: 'char_b' }];
@@ -25,7 +27,11 @@ function build(globalsOverride = globals, chars = characters) {
   const end = source.indexOf('\n/**', start);
   const buildWorkflow = runInNewContext(source.slice(start, end) + '\nbuildWorkflow', {
     fs, path, console, Math, Set, structuredClone, WORKFLOW_DIR: path.dirname(templatePath),
-    resolveImageRoute: () => ({ wfPath: templatePath, profile: workflowProfile(templatePath) }), normalizeLoraValue: v => v,
+    resolveImageRoute: () => ({
+      wfPath: templatePath, traits: workflowTraits(templatePath),
+      profile: { name: 'turbo', params: {} }, connection: { id: 'comfyui' },
+    }),
+    normalizeLoraValue: v => v, applyWorkflowParams, loraTriggerEntries, workflowLabel: () => 'turbo',
     config, apiToGui, fitImageSize, compileLayoutPrompt, workflowModeForPath: () => 'turbo', recordWorkflowUse: () => 'turbo',
     PROMPT_PLACEHOLDER: '请输入画面描述', NODE_TITLES: imageSkill.NODE_TITLES,
     filterGlobalLoras: imageSkill.filterGlobalLoras, findNegativeEncodeNode: imageSkill.findNegativeEncodeNode,
@@ -177,6 +183,7 @@ test('真实提交分支按原场景过滤最新全局配置，模型执行失�
     submitNovelaiImage: () => { throw new Error('must not change original provider'); },
     reportComfyConnectionSuccess: () => {},
     reportComfyConnectionFailure: () => false,
+    getConnection: () => null, defaultComfyConnection: () => ({ id: 'comfyui', kind: 'comfyui', url: 'http://fixture' }),
     submitWorkflow: async (prompt, _, record) => {
       submitted = prompt; generation = record;
       if (fail) throw new Error('missing model');
@@ -204,7 +211,8 @@ test('ComfyUI 直接提交 API，返回图片保存同一份执行快照与新�
   const submit = runInNewContext(client.slice(start, end).replace('export async function', 'async function') + '\nsubmitWorkflow', {
     Buffer, console, isApiWorkflow, attachPngWorkflow,
     guiToApi: () => { throw new Error('API must not roundtrip through GUI'); },
-    withImageGpu: fn => fn(), getBase: () => 'http://fixture',
+    withImageGpu: fn => fn(), baseOf: () => 'http://fixture', speechComfyUrl: () => 'http://fixture',
+    config: { comfyui: {} }, primeObjectInfo: async () => {}, sleep: async () => {}, OBJECT_INFO_WAIT_MS: 0,
     fetch: async (_, req) => { body = JSON.parse(req.body); return { ok: true, json: async () => ({ prompt_id: 'fixture' }) }; },
     wsProgressAndDownload: async () => ({ images: [{ base64: `data:image/png;base64,${png.toString('base64')}` }] }),
   });

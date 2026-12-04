@@ -780,9 +780,8 @@ router.post('/characters/:id/chat', attachActivePrivateChat, createCharacterTown
       const history = db.prepare('SELECT role, content, prompt FROM raw_messages WHERE conversation_id=? AND id<=? ORDER BY id DESC LIMIT 5').all(conversationId, userRawMsgId).reverse();
       history.push({ role: 'assistant', content: stripTags(assistant?.content || streamState.fullContent) });
       const snapshot = { ...buildImagePromptMessages(conversationId, character, source, history), character: structuredClone(character), imageConfig: {
-        ...captureImageGenerationConfig('chat'), imageProvider: config.comfyui.imageProvider,
-        width: config.comfyui.width, height: config.comfyui.height,
-        artist: config.comfyui.imageProvider === 'novelai' ? config.comfyui.novelaiArtist : config.comfyui.artist,
+        ...captureImageGenerationConfig('chat'),
+        width: config.comfyui.width, height: config.comfyui.height, artist: config.comfyui.artist,
       } };
       snapshot.crossCharacters = snapshot.crossRefCharIdsForImage.map(id => db.prepare('SELECT id,name,display_name,base_prompt,loras,artist_override FROM characters WHERE id=?').get(id)).filter(Boolean);
       return queuePrivateImage(db, { conversationId, userRawId: userRawMsgId, scene, snapshot, ...binding, notify: notifyImage,
